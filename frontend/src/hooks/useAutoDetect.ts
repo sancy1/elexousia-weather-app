@@ -12,9 +12,7 @@ export function useAutoDetect(enabled: boolean = true) {
     queryKey: ["weather", "auto"],
     queryFn: async () => {
       try {
-        console.log("Auto-detecting location...");
         const data = await weatherApi.autoDetect();
-        console.log("Auto-detect success:", data);
         return data;
       } catch (error) {
         console.error("Auto-detect failed:", error);

@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MoreVertical, LogOut, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { authApi } from "@/lib/auth";
 
@@ -31,7 +32,7 @@ export function UserMenu() {
       window.location.href = "/";
     } catch (error) {
       console.error("Account deletion failed:", error);
-      window.alert("Account deletion failed. Please try again.");
+      toast.error("Account deletion failed. Please try again.");
     }
   };
 

@@ -30,7 +30,6 @@ function AuthCallback() {
     async function handleCallback() {
       if (success) {
         try {
-          console.log("OAuth callback: Refreshing user session...");
           await refreshUser();
           
           // Small delay to allow AuthContext state to propagate
@@ -40,7 +39,6 @@ function AuthCallback() {
           // cookie actually authenticates before treating login as done.
           await authApi.getCurrentUser();
           
-          console.log("OAuth callback: Success. Navigating to dashboard.");
           // SPA-friendly redirect
           navigate({ to: "/" });
         } catch (err) {

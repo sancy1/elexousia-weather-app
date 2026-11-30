@@ -12,9 +12,7 @@ export function useClothingAdvice(city: string, enabled: boolean = true, coords?
     queryKey: ["weather", "clothing", city, coords?.lat, coords?.lon],
     queryFn: async () => {
       try {
-        console.log(`Fetching clothing advice for city: ${city}`);
         const data = await weatherApi.getClothingAdvice(city, coords);
-        console.log("Clothing advice received:", data);
         return data;
       } catch (error) {
         console.error(`Failed to fetch clothing advice for ${city}:`, error);

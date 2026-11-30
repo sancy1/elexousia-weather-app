@@ -39,9 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     
     try {
-      console.log("Fetching current user...");
       const userData = await authApi.getCurrentUser();
-      console.log("User data received:", userData);
       setUser(userData);
     } catch (err) {
       // User might not be authenticated, which is okay

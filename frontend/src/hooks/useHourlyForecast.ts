@@ -12,9 +12,7 @@ export function useHourlyForecast(city: string, date: string, enabled: boolean =
     queryKey: ["weather", "hourly", city, date],
     queryFn: async () => {
       try {
-        console.log(`Fetching hourly forecast for city: ${city}, date: ${date}`);
         const data = await weatherApi.getHourlyForecast(city, date);
-        console.log("Hourly forecast received:", data);
         return data;
       } catch (error) {
         console.error(`Failed to fetch hourly forecast for ${city}:`, error);

@@ -12,9 +12,7 @@ export function useWeatherDetail(city: string, date: string, enabled: boolean = 
     queryKey: ["weather", "detail", city, date, coords?.lat, coords?.lon],
     queryFn: async () => {
       try {
-        console.log(`Fetching weather detail for city: ${city}, date: ${date}`);
         const data = await weatherApi.getWeatherDetail(city, date, coords);
-        console.log("Weather detail received:", data);
         return data;
       } catch (error) {
         console.error(`Failed to fetch weather detail for ${city}:`, error);

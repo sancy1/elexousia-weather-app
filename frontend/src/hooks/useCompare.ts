@@ -12,9 +12,7 @@ export function useCompare(city1: string, city2: string, enabled: boolean = true
     queryKey: ["weather", "compare", city1, city2],
     queryFn: async () => {
       try {
-        console.log(`Comparing cities: ${city1} vs ${city2}`);
         const data = await weatherApi.compareCities(city1, city2);
-        console.log("Compare data received:", data);
         return data;
       } catch (error) {
         console.error(`Failed to compare cities ${city1} and ${city2}:`, error);

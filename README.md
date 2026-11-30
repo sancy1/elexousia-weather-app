@@ -57,6 +57,28 @@ This project follows an industrial-grade design pattern with a clean separation 
 
 For a deep dive into the logic, database schemas, agentic workflows, and implementation details, please refer to the [Technical Documentation](./docs/Elexousia_Weather_FastAPI_Development_Plan.pdf).
 
+### System Overview
+
+```
+React SPA (Vercel)  ──HTTPS/SSE──▶  FastAPI (Render/Docker)  ──▶  PostgreSQL
+       │                                │
+       │  HTTP-only session cookie       ├──▶  WeatherAPI.com (weather data)
+       │  X-Session-Id header (guests)   ├──▶  LLM provider (Groq/Ollama/Gemini)
+       ▼                                └──▶  LangGraph agent + RAG city resolution
+   localStorage (guest id, UI prefs)
+```
+
+### Key Design Decisions
+
+- **SSE streaming over WebSockets** — chat responses stream token-by-token via Server-Sent Events. Simpler than WebSockets (plain HTTP, auto-reconnect, works through proxies), and sufficient for one-way streaming.
+- **Composite guest sessions** — guests get `{guestId}:{chatId}` session IDs. The stable `guestId` (localStorage) owns *all* of a browser's chats for history listing; the per-chat `chatId` isolates conversation memory. This is what makes guest history persist across multiple chats without an account.
+- **HTTP-only session cookies** — OAuth session tokens never touch JavaScript, eliminating XSS token theft. Guests are identified by an explicit `X-Session-Id` header instead.
+- **Server-side ownership checks** — every history/message/delete endpoint verifies `user_id` (auth) or exact `session_id` (guest) before touching data; the client is never trusted.
+- **Conversation city = resolved city** — the AI agent records the city it *actually resolved* (e.g. "Berlin") as the conversation's `city_name`, so reloading a chat restores the right location in the UI instead of the ambient auto-detected one.
+- **Optimistic UI with persistence polling** — new chats appear in history instantly, then the client polls until the backend row exists before invalidating the cache, preventing the "disappearing history" race.
+- **Multi-stage Dockerfile with non-root runtime** — dependencies install to `/opt/pydeps` (readable by the `appuser` runtime user); the app never runs as root in production.
+- **Pluggable LLM provider** — `LLM_PROVIDER=ollama|groq|gemini` switches the agent's model backend via config, no code changes.
+
 ## 📋 Table of Contents
 
 - [Prerequisites](#prerequisites)
@@ -402,6 +424,10 @@ elexousia-weather/
 
 ### Backend Development
 
+
+# Frontend E2E tests (Playwright, mocked API — no backend needed)
+cd frontend
+npm run test:e2e
 ```bash
 cd backend
 python -m uvicorn app.main:app --reload
