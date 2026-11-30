@@ -86,9 +86,11 @@ jobs:
       # Repository/chat-history/city-resolver tests require a live PostgreSQL
       # instance and are excluded here; they are covered by local/integration
       # runs. Everything else is hermetic.
+      # -p no:postgresql: pytest-postgresql crashes on Python 3.12
+      # (pkg_resources removed); unused by the hermetic test subset.
       - name: Unit tests (pytest)
         run: >
-          python -m pytest app/tests/unit -q
+          python -m pytest app/tests/unit -q -p no:postgresql
           --ignore=app/tests/unit/test_user_repository.py
           --ignore=app/tests/unit/test_location_repository.py
           --ignore=app/tests/unit/test_conversation_repository.py
