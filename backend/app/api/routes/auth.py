@@ -16,6 +16,7 @@ from app.schemas.user import UserProfile, PreferencesUpdate, LogoutResponse
 from app.infrastructure.repositories.user_repository import UserRepository
 from app.core.security import generate_session_token, generate_oauth_state
 from app.core.oauth import oauth
+from app.middleware.rate_limit import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ async def google_callback(request: Request):
         session_token = generate_session_token()
 
         # Get IP and User-Agent
-        ip_address = request.client.host if request.client else None
+        ip_address = get_client_ip(request)
         user_agent = request.headers.get("user-agent")
 
         # Create session in database
@@ -227,7 +228,7 @@ async def github_callback(request: Request):
         session_token = generate_session_token()
 
         # Get IP and User-Agent
-        ip_address = request.client.host if request.client else None
+        ip_address = get_client_ip(request)
         user_agent = request.headers.get("user-agent")
 
         # Create session in database
@@ -338,3 +339,35 @@ async def logout(request: Request, response: Response, user=Depends(get_current_
 
     return LogoutResponse(success=True, message="Successfully logged out")
 
+
+@router.delete("/account")
+async def delete_account(request: Request, response: Response, user=Depends(get_current_user)):
+    """
+    Permanently delete the authenticated user's account and ALL associated
+    personal data (GDPR Art. 17 right to erasure):
+
+      - conversations & chat messages
+      - saved locations
+      - notifications
+      - search history
+      - all sessions (including this one)
+      - the user record itself
+
+    The session cookie is cleared. This action is irreversible.
+    """
+    try:
+        await UserRepository.delete_user_account(user.id)
+    except Exception as e:
+        logger.error(f"Account deletion failed for user {user.id}: {e}")
+        raise HTTPException(status_code=500, detail="Account deletion failed")
+
+    _secure, _samesite = _session_cookie_flags()
+    response.delete_cookie(
+        key="session_token",
+        path="/",
+        httponly=True,
+        secure=_secure,
+        samesite=_samesite,
+    )
+
+    return {"success": True, "message": "Account and all associated data permanently deleted"}

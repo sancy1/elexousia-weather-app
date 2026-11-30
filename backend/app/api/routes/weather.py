@@ -3,8 +3,11 @@ FILE: backend/app/api/routes/weather.py
 Weather endpoints - Auto-detect, current, forecast, compare
 """
 
+import asyncio
+
 from fastapi import APIRouter, Request, Query, HTTPException
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
 import httpx
 
 from app.agent.tools.city_resolver import resolve_city
@@ -102,7 +105,10 @@ async def detect_location_from_ip(ip: str) -> Optional[dict]:
         logger.info(f"Local/private IP detected: {ip}, cannot auto-detect location")
         return None
 
-    # Try multiple geolocation services in order
+    # Query all geolocation services IN PARALLEL — first valid response wins.
+    # Sequential lookups meant one slow/dead provider blocked the rest
+    # (worst case ~15s before failing); parallel caps the wait at the
+    # slowest single timeout (~4s) and succeeds if ANY provider answers.
     services = [
         {
             "name": "ip-api.com",
@@ -154,23 +160,81 @@ async def detect_location_from_ip(ip: str) -> Optional[dict]:
                 else None
             ),
         },
+        {
+            "name": "freeipapi.com",
+            "url": f"https://freeipapi.com/api/json/{ip}",
+            "parser": lambda data: (
+                {
+                    "city": data.get("cityName"),
+                    "country": data.get("countryName"),
+                    "country_code": data.get("countryCode"),
+                    "lat": data.get("latitude"),
+                    "lon": data.get("longitude"),
+                    "timezone": data.get("timeZone"),
+                }
+                if data.get("cityName")
+                else None
+            ),
+        },
+        {
+            "name": "ipinfo.io",
+            "url": f"https://ipinfo.io/{ip}/json",
+            "parser": lambda data: (
+                {
+                    "city": data.get("city"),
+                    "country": data.get("country"),
+                    "country_code": data.get("country"),
+                    "lat": float(data["loc"].split(",")[0])
+                    if data.get("loc") and "," in data["loc"]
+                    else None,
+                    "lon": float(data["loc"].split(",")[1])
+                    if data.get("loc") and "," in data["loc"]
+                    else None,
+                    "timezone": data.get("timezone"),
+                }
+                if data.get("loc") and data.get("city")
+                else None
+            ),
+        },
     ]
 
-    for service in services:
+    async def try_service(service: dict, client: httpx.AsyncClient) -> Optional[dict]:
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(service["url"])
-                if response.status_code == 200:
-                    data = response.json()
-                    result = service["parser"](data)
-                    if result and result.get("city") and result.get("lat") and result.get("lon"):
-                        logger.info(
-                            f"Location detected using {service['name']}: {result['city']}, {result['country']}"
-                        )
-                        return result
+            response = await client.get(service["url"])
+            if response.status_code != 200:
+                return None
+            result = service["parser"](response.json())
+            if not result or not result.get("city"):
+                return None
+            if result.get("lat") is None or result.get("lon") is None:
+                return None
+            return result
         except Exception as e:
             logger.warning(f"{service['name']} failed: {e}")
-            continue
+            return None
+
+    # Two rounds: parallel burst, then one retry for providers that timed out.
+    # 4s per request keeps the whole lookup under ~9s worst case.
+    for attempt in (1, 2):
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            results = await asyncio.gather(
+                *(try_service(s, client) for s in services),
+                return_exceptions=True,
+            )
+        for result in results:
+            if (
+                isinstance(result, dict)
+                and result.get("city")
+                and result.get("lat")
+                and result.get("lon")
+            ):
+                logger.info(
+                    f"Location detected (attempt {attempt}): {result['city']}, {result['country']}"
+                )
+                return result
+        if attempt == 1:
+            logger.info(f"Geolocation round 1 failed for {ip}, retrying...")
+            await asyncio.sleep(0.5)
 
     logger.warning(f"All geolocation services failed for IP: {ip}")
     return None
@@ -718,17 +782,22 @@ async def get_nearby_weather(
     }
 
 
+class ClothingAdviceRequest(BaseModel):
+    """Validated body for POST /weather/wear (F-08)."""
+
+    city: str = Field(..., min_length=1, max_length=200)
+    date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    occasion: Literal["general", "work", "casual", "formal", "outdoor"] = "general"
+
+
 @router.post("/wear")
-async def get_clothing_advice_post(request: dict):
+async def get_clothing_advice_post(request: ClothingAdviceRequest):
     """
     Get clothing advice for specific date or occasion
     """
-    city = request.get("city")
-    date = request.get("date")  # Optional: YYYY-MM-DD
-    occasion = request.get("occasion", "general")  # Optional: work, casual, formal, outdoor
-
-    if not city:
-        raise HTTPException(status_code=400, detail="City is required")
+    city = request.city
+    date = request.date  # Optional: YYYY-MM-DD
+    occasion = request.occasion
 
     # Resolve city
     loc = await resolve_city(city)
@@ -754,13 +823,15 @@ async def get_clothing_advice_post(request: dict):
             condition = cur["condition"]["text"]
             rain_chance = cur["daily_chance_of_rain"]
             uv_index = cur["uv"]
+            # Forecast "day" objects expose avgtemp_c, not temp_c
+            cur["temp_c"] = cur.get("avgtemp_c", 0)
         else:
             data = await fetch_current(lat, lon)
             cur = data["current"]
             condition = cur["condition"]["text"]
             rain_chance = cur.get("daily_chance_of_rain", 0)
             uv_index = cur.get("uv", 0)
-            cur["temp_c"] = cur["temp_c"]  # Ensure temp_c exists
+            cur["temp_c"] = cur.get("temp_c", 0)
     except HTTPException:
         raise
     except Exception as e:
@@ -768,8 +839,9 @@ async def get_clothing_advice_post(request: dict):
         raise HTTPException(status_code=502, detail="Failed to fetch weather data")
 
     # Generate clothing advice
+    temp_c = cur.get("temp_c", 0)
     advice = generate_clothing_advice(
-        temp_c=cur["temp_c"],
+        temp_c=temp_c,
         condition=condition,
         rain_chance=rain_chance,
         uv_index=uv_index,
@@ -780,8 +852,8 @@ async def get_clothing_advice_post(request: dict):
         "city": loc.get("city_name"),
         "date": date or "today",
         "occasion": occasion,
-        "temperature_c": cur["temp_c"],
-        "temperature_f": cur.get("temp_f", cur["temp_c"] * 9 / 5 + 32),
+        "temperature_c": temp_c,
+        "temperature_f": cur.get("temp_f", temp_c * 9 / 5 + 32),
         "condition": condition,
         **advice,
     }

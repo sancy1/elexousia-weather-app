@@ -5,7 +5,7 @@
  * between users or sessions.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { chatHistoryApi } from "@/lib/chat-history";
 import type { ConversationSummary } from "@/lib/api-types";
 
@@ -25,6 +25,7 @@ export function useConversations(
     ],
     queryFn: () => chatHistoryApi.listConversations(isGuest ? sessionId : undefined, search),
     enabled: !isGuest || !!sessionId,
+    placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
     retry: 1,

@@ -12,13 +12,28 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MoreVertical, LogOut } from "lucide-react";
+import { MoreVertical, LogOut, Trash2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { authApi } from "@/lib/auth";
 
 export function UserMenu() {
   const { user, logout } = useAuth();
 
   if (!user) return null;
+
+  const handleDeleteAccount = async () => {
+    const confirmed = window.confirm(
+      "Permanently delete your account and ALL associated data (conversations, saved locations, notifications, search history)? This cannot be undone."
+    );
+    if (!confirmed) return;
+    try {
+      await authApi.deleteAccount();
+      window.location.href = "/";
+    } catch (error) {
+      console.error("Account deletion failed:", error);
+      window.alert("Account deletion failed. Please try again.");
+    }
+  };
 
   return (
     <DropdownMenu>
@@ -40,6 +55,14 @@ export function UserMenu() {
         <DropdownMenuItem onClick={logout}>
           <LogOut className="mr-2 h-4 w-4" />
           Log out
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={handleDeleteAccount}
+          className="text-destructive focus:text-destructive"
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          Delete account
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

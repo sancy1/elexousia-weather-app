@@ -479,7 +479,7 @@ FILE: backend/app/main.py
 Elexousia Weather API - Main Application
 """
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
@@ -626,6 +626,54 @@ async def notification_checker_task():
         await asyncio.sleep(3600)  # 1 hour in seconds
 
 
+async def retention_cleanup_task():
+    """
+    Daily data-retention cleanup (GDPR storage-limitation principle).
+
+    Purges:
+      - expired sessions (weather_sessions)
+      - expired weather cache rows (weather_cache)
+      - search history older than 90 days (search_history)
+
+    Runs once shortly after startup, then every 24 hours. Fails soft —
+    errors are logged and the loop continues.
+    """
+    from app.infrastructure.database.session import get_db_connection
+    from app.core.logging_config import get_logger
+
+    logger = get_logger(__name__)
+
+    # Let the app finish booting before the first sweep
+    await asyncio.sleep(300)
+
+    while True:
+        try:
+            async with get_db_connection() as conn:
+                cursor = conn.cursor()
+                try:
+                    cursor.execute("DELETE FROM weather_sessions WHERE expires_at <= NOW();")
+                    sessions_deleted = cursor.rowcount
+                    cursor.execute("DELETE FROM weather_cache WHERE expires_at < NOW();")
+                    cache_deleted = cursor.rowcount
+                    cursor.execute(
+                        "DELETE FROM search_history WHERE searched_at < NOW() - INTERVAL '90 days';"
+                    )
+                    history_deleted = cursor.rowcount
+                    conn.commit()
+                    logger.info(
+                        "Retention cleanup: sessions=%d cache=%d search_history=%d",
+                        sessions_deleted,
+                        cache_deleted,
+                        history_deleted,
+                    )
+                finally:
+                    cursor.close()
+        except Exception as e:
+            logger.error(f"Retention cleanup failed: {e}")
+
+        await asyncio.sleep(24 * 3600)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan manager"""
@@ -655,6 +703,10 @@ async def lifespan(app: FastAPI):
     notification_task = asyncio.create_task(notification_checker_task())
     print("✅ Notification checker started")
 
+    # Start daily data-retention cleanup task (GDPR storage limitation)
+    retention_task = asyncio.create_task(retention_cleanup_task())
+    print("🧹 Retention cleanup task started (runs daily)")
+
     print("=" * 60 + "\n")
 
     yield
@@ -662,11 +714,13 @@ async def lifespan(app: FastAPI):
     print("\n👋 Shutting down...")
     print("🔔 Stopping notification checker...")
     notification_task.cancel()
+    retention_task.cancel()
     try:
         await notification_task
+        await retention_task
     except asyncio.CancelledError:
         pass
-    print("✅ Notification checker stopped")
+    print("✅ Background tasks stopped")
     print("\n")
 
 
@@ -681,9 +735,15 @@ app = FastAPI(
 )
 
 
-@app.get("/debug/headers")
+@app.get("/debug/headers", include_in_schema=False)
 async def debug_headers(request: Request):
-    """Debug endpoint to see what headers are being sent"""
+    """Debug endpoint to see what headers are being sent.
+
+    Only available when DEBUG=true — disabled in production to avoid
+    disclosing CORS configuration and request internals.
+    """
+    if os.getenv("DEBUG", "").strip().lower() not in ("1", "true", "yes"):
+        raise HTTPException(status_code=404, detail="Not Found")
     return {
         "cors_origins": ALLOWED_ORIGINS_LIST,
         "request_origin": request.headers.get("origin"),
@@ -732,6 +792,7 @@ _CORS_ALLOW_HEADERS = [
     "X-Requested-With",
     "X-RateLimit-Limit",
     "X-RateLimit-Window",
+    "X-Session-Id",
     "Baggage",
     "Sentry-Trace",
 ]
@@ -765,10 +826,22 @@ if not _secret_key or _secret_key == "change_this_in_production":
             "in production (used to sign the OAuth state session cookie)."
         )
     _secret_key = _secret_key or "change_this_in_production"  # local dev only
+
+# F-02: FRONTEND_URL drives the session_token cookie flags (SameSite/Secure).
+# Without it the code falls back to http://localhost → insecure cookie flags
+# in production. Warn loudly so the misconfiguration is visible at boot.
+if _is_production and not os.getenv("FRONTEND_URL", "").strip():
+    print(
+        "⚠️  WARNING: FRONTEND_URL is not set in production. "
+        "session_token cookie will use localhost flags (Secure=false, SameSite=lax). "
+        "Set FRONTEND_URL to your https frontend origin."
+    )
+
 app.add_middleware(
     SessionMiddleware,
     secret_key=_secret_key,
     session_cookie="elexousia_oauth_state",
+    https_only=_is_production,  # F-12: never send OAuth state cookie over HTTP in prod
 )
 
 # 3. Rate-limit middleware — must not block OPTIONS (handled in rate_limit.py)

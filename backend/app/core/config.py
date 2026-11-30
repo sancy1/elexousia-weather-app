@@ -403,6 +403,13 @@ class Settings(BaseSettings):
     RATE_LIMIT_AUTH: int = 10
     RATE_LIMIT_DEFAULT: int = 200
 
+    # ── Trusted Proxies ──────────────────────────────────────
+    # Comma-separated IPs/CIDRs of proxies allowed to supply
+    # X-Forwarded-For / X-Real-IP / CF-Connecting-IP headers.
+    # On Render this is auto-enabled via the RENDER env var; set this
+    # explicitly for other proxy setups (e.g. Cloudflare ranges).
+    TRUSTED_PROXY_IPS: str = ""
+
     # ── Observability ────────────────────────────────────────
     SENTRY_DSN: Optional[str] = None
     LANGCHAIN_TRACING_V2: bool = False

@@ -5,10 +5,11 @@ import {
   AlertCircle, Inbox, RefreshCw, Trash2, User,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { LoginButton } from "@/components/auth/LoginButton";
 import { UserMenu } from "@/components/auth/UserMenu";
 import { SidebarHeader } from "@/components/weather/SidebarHeader";
 import { useConversations } from "@/hooks/useConversations";
-import { chatHistoryApi } from "@/lib/chat-history";
+import { chatHistoryApi, conversationMessagesQueryOptions } from "@/lib/chat-history";
 import { toast } from "sonner";
 import type { ConversationSummary } from "@/lib/api-types";
 
@@ -65,7 +66,9 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
   const [clearing, setClearing] = useState(false);
   const { data, isLoading, isError, refetch, isFetching } = useConversations(
     user?.id ?? null,
-    sessionId,
+    // Guests: send the stable guest token (part before ':') so the backend
+    // lists EVERY chat this browser owns, not just the open one.
+    user ? undefined : sessionId?.split(":")[0],
     search
   );
 
@@ -81,10 +84,11 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
     }
     setDeletingId(conv.id);
     try {
-      await chatHistoryApi.deleteConversation(conv.id, user ? undefined : sessionId);
+      await chatHistoryApi.deleteConversation(conv.id, user ? undefined : conv.session_id);
       toast.success("Conversation deleted");
       onConversationDeleted?.(conv);
       queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
     } catch {
       toast.error("Couldn't delete the conversation. Try again.");
     } finally {
@@ -103,10 +107,13 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
     }
     setClearing(true);
     try {
-      const res = await chatHistoryApi.clearConversations(user ? undefined : sessionId);
+      const res = await chatHistoryApi.clearConversations(
+        user ? undefined : sessionId?.split(":")[0]
+      );
       toast.success(`Cleared ${res.deleted} conversation${res.deleted === 1 ? "" : "s"}`);
       onConversationDeleted?.({ id: -1, session_id: sessionId ?? "", title: "", city_name: null, message_count: 0, created_at: null, last_active_at: null });
       queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
     } catch {
       toast.error("Couldn't clear history. Try again.");
     } finally {
@@ -244,6 +251,22 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
                     >
                       <button
                         onClick={() => onSelectConversation(conv)}
+                        onPointerDown={() => {
+                          // Touch devices have no hover — warm the cache on
+                          // press so the tap opens instantly.
+                          const scope = user?.id != null ? `u${user.id}` : "guest";
+                          queryClient.prefetchQuery(
+                            conversationMessagesQueryOptions(conv.id, conv.session_id, scope)
+                          );
+                        }}
+                        onMouseEnter={() => {
+                          // Warm the messages cache on hover so the click
+                          // renders instantly instead of waiting on the network.
+                          const scope = user?.id != null ? `u${user.id}` : "guest";
+                          queryClient.prefetchQuery(
+                            conversationMessagesQueryOptions(conv.id, conv.session_id, scope)
+                          );
+                        }}
                         className="flex-1 flex items-start gap-3 px-3 py-2 text-left min-w-0"
                       >
                         <MessageSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground group-hover:text-primary-glow transition-colors" />
@@ -308,10 +331,13 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
             <UserMenu />
           </div>
         ) : !authLoading && !user ? (
-          <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-            <User className="h-3 w-3 shrink-0" />
-            Guest · history saved for this session only
-          </p>
+          <div className="space-y-2">
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+              <User className="h-3 w-3 shrink-0" />
+              Guest · history saved for this session only
+            </p>
+            <LoginButton compact={!showLabels} />
+          </div>
         ) : null}
       </div>
     </div>

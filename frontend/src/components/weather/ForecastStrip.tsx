@@ -102,7 +102,7 @@ export function ForecastStrip({ selected, onSelect, unit, data, city }: Props) {
                     />
                   </div>
                   <div className="text-[13px] font-semibold">
-                    {conv(unit === "C" ? hour.temperature_c : hour.temperature_f, unit)}°
+                    {conv(hour.temperature_c, unit)}°
                   </div>
                   <div className="text-[9px] text-muted-foreground mt-0.5">
                     {hour.rain_chance_pct}%
@@ -168,8 +168,8 @@ export function ForecastStrip({ selected, onSelect, unit, data, city }: Props) {
                 />
               </div>
               <div className="text-center">
-                <div className="text-[15px] font-semibold leading-tight">{conv(unit === "C" ? d.high_c : d.high_f, unit)}°</div>
-                <div className="text-[11px] text-muted-foreground leading-tight">{conv(unit === "C" ? d.low_c : d.low_f, unit)}°</div>
+                <div className="text-[15px] font-semibold leading-tight">{conv(d.high_c, unit)}°</div>
+                <div className="text-[11px] text-muted-foreground leading-tight">{conv(d.low_c, unit)}°</div>
               </div>
               <div className={`mt-1.5 text-center text-[10px] font-semibold ${active ? "text-primary-glow" : "text-sky"}`}>
                 {d.rain_chance_pct}%

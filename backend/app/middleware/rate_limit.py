@@ -3,38 +3,114 @@ FILE: backend/app/middleware/rate_limit.py
 Rate limiting middleware for API endpoints
 """
 
-from fastapi import Request, HTTPException, status
-from fastapi.responses import JSONResponse
+import asyncio
+import ipaddress
+import os
 from collections import defaultdict
 from time import time
-from typing import Dict
-import asyncio
 
+from fastapi import Request, status
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
 from app.core.logging_config import get_logger
 
 logger = get_logger(__name__)
 
 
+def _parse_trusted_proxies() -> list:
+    """Parse TRUSTED_PROXY_IPS (comma-separated IPs/CIDRs) into network objects."""
+    networks = []
+    raw = (settings.TRUSTED_PROXY_IPS or "").strip()
+    if not raw:
+        return networks
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            if "/" in entry:
+                networks.append(ipaddress.ip_network(entry, strict=False))
+            else:
+                networks.append(ipaddress.ip_network(f"{entry}/32", strict=False))
+        except ValueError:
+            logger.warning(f"Invalid TRUSTED_PROXY_IPS entry ignored: {entry!r}")
+    return networks
+
+
+def _ip_in_networks(ip_str: str, networks: list) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def _peer_is_trusted_proxy(peer_host: str) -> bool:
+    """
+    Decide whether the direct peer is allowed to supply forwarding headers.
+
+    Trusted when:
+    1. The peer IP is listed in TRUSTED_PROXY_IPS (explicit IPs/CIDRs), or
+    2. The app is running on Render (RENDER env var is set by the platform —
+       server-side only, not client-controllable).
+    """
+    if not peer_host:
+        return False
+    networks = _parse_trusted_proxies()
+    if networks and _ip_in_networks(peer_host, networks):
+        return True
+    # Render's edge proxy always sets X-Forwarded-For; the RENDER env var is
+    # injected by the platform and cannot be spoofed by clients.
+    if os.getenv("RENDER"):
+        return True
+    return False
+
+
 def get_client_ip(request: Request) -> str:
     """
-    Resolve the real client IP behind Render/Cloudflare proxies.
+    Resolve the real client IP without trusting spoofable headers.
 
-    Priority:
-    1. CF-Connecting-IP (set by Cloudflare to the true client)
-    2. X-Real-IP (set by many proxies)
-    3. First X-Forwarded-For entry
-    4. request.client.host (direct peer — proxy IP when behind a proxy)
+    Forwarding headers (CF-Connecting-IP, X-Real-IP, X-Forwarded-For) are ONLY
+    honored when the direct peer is a trusted proxy. When trusted, the
+    right-most X-Forwarded-For entry that is not itself a known proxy is used
+    (proxies append the client IP last; attacker-supplied entries appear
+    earlier in the chain and are ignored).
+
+    Otherwise the direct peer address is returned and all forwarding headers
+    are ignored — a client cannot spoof its IP by sending headers.
     """
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip:
-        return cf_ip.strip()
+    peer = request.client.host if request.client else None
+    if not peer:
+        return "unknown"
+
+    if not _peer_is_trusted_proxy(peer):
+        return peer
+
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        entries = [e.strip() for e in forwarded.split(",") if e.strip()]
+        networks = _parse_trusted_proxies()
+        # Walk right-to-left: the right-most entry is appended by our own
+        # trusted proxy and is the real client. Skip any entries that are
+        # themselves known proxies (multi-proxy chains).
+        for entry in reversed(entries):
+            if networks and _ip_in_networks(entry, networks):
+                continue
+            return entry
+        # Every entry looked like a proxy — fall back to the left-most.
+        if entries:
+            return entries[0]
+
     real_ip = request.headers.get("x-real-ip")
     if real_ip:
         return real_ip.strip()
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        return cf_ip.strip()
+
+    return peer
 
 
 class RateLimiter:
@@ -45,7 +121,7 @@ class RateLimiter:
 
     def __init__(self):
         # Store request counts: {key: [(timestamp, count), ...]}
-        self.requests: Dict[str, list] = defaultdict(list)
+        self.requests: dict[str, list] = defaultdict(list)
         self.lock = asyncio.Lock()
 
     def _get_key(self, request: Request, limit_type: str) -> str:

@@ -9,7 +9,7 @@ Access rules (strict, same as conversation memory):
   - session_id alone never authorizes access to another user's data.
 """
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Request
 
 from app.agent.memory import (
     list_conversations,
@@ -22,9 +22,26 @@ from app.api.dependencies import get_optional_user
 router = APIRouter(prefix="/chat", tags=["Chat History"])
 
 
+def _guest_session_id(request: Request, query_session_id: str | None) -> str | None:
+    """
+    Resolve the guest session id without putting the credential in the URL.
+
+    Priority: X-Session-Id header (preferred — keeps the credential out of
+    access logs, proxies and browser history) → legacy ?session_id= query
+    param (kept for backward compatibility during rollout).
+    """
+    header_value = request.headers.get("x-session-id")
+    if header_value and header_value.strip():
+        return header_value.strip()
+    return query_session_id
+
+
 @router.get("/conversations")
 async def list_user_conversations(
-    session_id: str | None = Query(None, description="Guest session id"),
+    request: Request,
+    session_id: str | None = Query(
+        None, description="Guest session id (legacy; prefer X-Session-Id header)"
+    ),
     q: str | None = Query(None, description="Case-insensitive title search"),
     limit: int = Query(50, ge=1, le=100),
     user=Depends(get_optional_user),
@@ -36,6 +53,7 @@ async def list_user_conversations(
     conversations regardless of session.
     """
     user_id = user.id if user else None
+    session_id = _guest_session_id(request, session_id)
     if user_id is None and not session_id:
         raise HTTPException(
             status_code=400,
@@ -54,7 +72,10 @@ async def list_user_conversations(
 @router.get("/conversations/{conversation_id}/messages")
 async def get_conversation_messages_endpoint(
     conversation_id: int,
-    session_id: str | None = Query(None, description="Guest session id"),
+    request: Request,
+    session_id: str | None = Query(
+        None, description="Guest session id (legacy; prefer X-Session-Id header)"
+    ),
     limit: int = Query(100, ge=1, le=200),
     user=Depends(get_optional_user),
 ):
@@ -63,6 +84,7 @@ async def get_conversation_messages_endpoint(
     Returns 404 for missing OR inaccessible conversations (no existence leak).
     """
     user_id = user.id if user else None
+    session_id = _guest_session_id(request, session_id)
     if user_id is None and not session_id:
         raise HTTPException(
             status_code=400,
@@ -83,7 +105,10 @@ async def get_conversation_messages_endpoint(
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation_endpoint(
     conversation_id: int,
-    session_id: str | None = Query(None, description="Guest session id"),
+    request: Request,
+    session_id: str | None = Query(
+        None, description="Guest session id (legacy; prefer X-Session-Id header)"
+    ),
     user=Depends(get_optional_user),
 ):
     """
@@ -92,6 +117,7 @@ async def delete_conversation_endpoint(
     inaccessible conversations (no existence leak).
     """
     user_id = user.id if user else None
+    session_id = _guest_session_id(request, session_id)
     if user_id is None and not session_id:
         raise HTTPException(
             status_code=400,
@@ -110,7 +136,10 @@ async def delete_conversation_endpoint(
 
 @router.delete("/conversations")
 async def clear_conversations_endpoint(
-    session_id: str | None = Query(None, description="Guest session id"),
+    request: Request,
+    session_id: str | None = Query(
+        None, description="Guest session id (legacy; prefer X-Session-Id header)"
+    ),
     user=Depends(get_optional_user),
 ):
     """
@@ -120,6 +149,7 @@ async def clear_conversations_endpoint(
     never touched.
     """
     user_id = user.id if user else None
+    session_id = _guest_session_id(request, session_id)
     if user_id is None and not session_id:
         raise HTTPException(
             status_code=400,

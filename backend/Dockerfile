@@ -32,8 +32,13 @@ COPY --from=builder /root/.local /root/.local
 # Make sure scripts in .local are usable
 ENV PATH=/root/.local/bin:$PATH
 
+# Create non-root user and hand over app files (F-07)
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+
 # Copy application code
-COPY . .
+COPY --chown=appuser:appuser . .
+
+USER appuser
 
 # Expose port
 EXPOSE 8000

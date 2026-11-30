@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 
 // --------------------------------------------------------------------------------
 // Route Definitions
@@ -35,6 +36,12 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+
 // --------------------------------------------------------------------------------
 // Path & ID Types
 // --------------------------------------------------------------------------------
@@ -43,12 +50,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/privacy': typeof PrivacyRoute
 }
 
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/privacy': typeof PrivacyRoute
 }
 
 export interface FileRoutesById {
@@ -56,14 +65,15 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/health': typeof HealthRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/privacy': typeof PrivacyRoute
 }
 
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/health' | '/auth/callback'
+  fullPaths: '/' | '/health' | '/auth/callback' | '/privacy'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/health' | '/auth/callback'
-  id: '__root__' | '/' | '/health' | '/auth/callback'
+  to: '/' | '/health' | '/auth/callback' | '/privacy'
+  id: '__root__' | '/' | '/health' | '/auth/callback' | '/privacy'
   fileRoutesById: FileRoutesById
 }
 
@@ -71,6 +81,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HealthRoute: typeof HealthRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
+  PrivacyRoute: typeof PrivacyRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -96,6 +107,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +125,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HealthRoute: HealthRoute,
   AuthCallbackRoute: AuthCallbackRoute,
+  PrivacyRoute: PrivacyRoute,
 }
 
 export const routeTree = rootRouteImport

@@ -34,6 +34,8 @@ services:
         value: openai/gpt-oss-20b,qwen/qwen3.8-27b
       - key: BASE_URL
         value: https://elexousia-weather-app-backend-oyzt.onrender.com
+      - key: FRONTEND_URL
+        value: https://elexousia-weatherforecast-lovat.vercel.app
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
@@ -54,6 +56,11 @@ services:
         value: https://api.weatherapi.com/v1
       - key: SESSION_EXPIRY_DAYS
         value: 1
+      # Session cookie flags are derived from FRONTEND_URL in auth.py.
+      # Optional overrides (leave unset unless needed):
+      # SESSION_COOKIE_SAMESITE=none|lax|strict
+      # SESSION_COOKIE_SECURE=true|false
+      # TRUSTED_PROXY_IPS=comma-separated proxy IPs/CIDRs (auto-enabled on Render)
       - key: RATE_LIMIT_CHAT
         value: 30
       - key: RATE_LIMIT_WEATHER
@@ -66,13 +73,5 @@ services:
         value: 600
       - key: MEMORY_CACHE_MAX_SIZE
         value: 1000
-      - key: COOKIE_NAME
-        value: elexousia_session
-      - key: COOKIE_SECURE
-        value: true
-      - key: COOKIE_HTTPONLY
-        value: true
-      - key: COOKIE_SAMESITE
-        value: lax
       - key: ALLOWED_ORIGINS
         value: '["https://elexousia-weatherforecast-lovat.vercel.app","http://localhost:5173","http://localhost:3000"]'

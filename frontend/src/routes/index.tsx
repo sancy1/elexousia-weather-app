@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { CloudSun, AlertCircle, Check, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/weather/Sidebar";
 import { TopBar } from "@/components/weather/TopBar";
@@ -17,7 +17,7 @@ import { useWeatherDetail } from "@/hooks/useWeatherDetail";
 import { useClothingAdvice } from "@/hooks/useClothingAdvice";
 import { useChat } from "@/hooks/useChat";
 import { useAuth } from "@/contexts/AuthContext";
-import { chatHistoryApi, optimisticAddConversation } from "@/lib/chat-history";
+import { optimisticAddConversation, conversationMessagesQueryOptions, chatHistoryApi } from "@/lib/chat-history";
 import type { ConversationSummary } from "@/lib/api-types";
 import type { Condition } from "@/components/weather/data";
 
@@ -44,20 +44,37 @@ function Index() {
     selectCity,
   } = useLocationResolution();
   const [sessionId, setSessionId] = useState<string>("");
+  const guestIdRef = useRef<string>("");
 
-  // Persistent chat session id for conversation memory (survives reloads).
+  // Guest identity is STABLE per browser (elexousia_guest_id); each chat
+  // gets its own id (elexousia_chat_session_id). The wire session id is
+  // "{guestId}:{chatId}" so the backend can list/clear ALL of a guest's
+  // conversations (ChatGPT-style history) while keeping each chat's
+  // memory isolated. Authenticated users ignore session ids entirely.
   useEffect(() => {
     try {
-      const key = "elexousia_chat_session_id";
-      let id = window.localStorage.getItem(key);
-      if (!id) {
-        id =
-          typeof crypto !== "undefined" && "randomUUID" in crypto
-            ? crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        window.localStorage.setItem(key, id);
+      const newId = () =>
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      let guestId = window.localStorage.getItem("elexousia_guest_id");
+      if (!guestId) {
+        guestId = newId();
+        window.localStorage.setItem("elexousia_guest_id", guestId);
       }
-      setSessionId(id);
+      guestIdRef.current = guestId;
+
+      let chatId = window.localStorage.getItem("elexousia_chat_session_id");
+      if (!chatId) {
+        chatId = newId();
+        window.localStorage.setItem("elexousia_chat_session_id", chatId);
+      } else if (chatId.includes(":")) {
+        // Legacy composite value — keep only the chat part
+        chatId = chatId.split(":").pop()!;
+        window.localStorage.setItem("elexousia_chat_session_id", chatId);
+      }
+      setSessionId(`${guestId}:${chatId}`);
     } catch {
       // localStorage unavailable — chat still works without memory
       setSessionId("");
@@ -121,25 +138,50 @@ function Index() {
   const handleLoadConversation = useCallback(
     async (conv: ConversationSummary) => {
       try {
-        const { messages: exchanges } = await chatHistoryApi.getMessages(
+        // fetchQuery serves cached messages instantly on revisit; only the
+        // first open (or after staleTime/invalidation) hits the network.
+        const scope = user?.id != null ? `u${user.id}` : "guest";
+        const opts = conversationMessagesQueryOptions(
           conv.id,
-          sessionId || undefined
+          conv.session_id || sessionId || undefined,
+          scope
         );
-        const loaded: ChatMessage[] = [];
-        exchanges.forEach((ex, i) => {
-          if (ex.user_message) {
-            loaded.push({ id: `h${i}u`, role: "user", text: ex.user_message, time: "" });
-          }
-          if (ex.bot_response) {
-            loaded.push({ id: `h${i}a`, role: "agent", text: ex.bot_response, time: "" });
-          }
-        });
+        const toMessages = (exchanges: { user_message?: string | null; bot_response?: string | null }[]) => {
+          const loaded: ChatMessage[] = [];
+          exchanges.forEach((ex, i) => {
+            if (ex.user_message) {
+              loaded.push({ id: `h${i}u`, role: "user", text: ex.user_message, time: "" });
+            }
+            if (ex.bot_response) {
+              loaded.push({ id: `h${i}a`, role: "agent", text: ex.bot_response, time: "" });
+            }
+          });
+          return loaded;
+        };
+
+        // Cache-first: if a prefetch (hover/touch) already warmed this
+        // conversation, render it synchronously — zero perceived loading.
+        const cached = queryClient.getQueryData<{ messages: Parameters<typeof toMessages>[0] }>(opts.queryKey);
+        let exchanges: Parameters<typeof toMessages>[0];
+        if (cached?.messages?.length) {
+          exchanges = cached.messages;
+          // Refresh in the background so the cache stays warm; the UI
+          // does not wait on it.
+          queryClient.fetchQuery(opts).catch(() => {});
+        } else {
+          exchanges = (await queryClient.fetchQuery(opts)).messages;
+        }
+
+        const loaded = toMessages(exchanges);
         setMessages(loaded.length ? loaded : initialChat);
         // Continue the loaded conversation's session so new messages
         // are appended to it rather than the previous session.
         setSessionId(conv.session_id);
         try {
-          window.localStorage.setItem("elexousia_chat_session_id", conv.session_id);
+          const chatPart = conv.session_id.includes(":")
+            ? conv.session_id.split(":").pop()!
+            : conv.session_id;
+          window.localStorage.setItem("elexousia_chat_session_id", chatPart);
         } catch { /* ignore */ }
         if (conv.city_name) {
           selectCity(conv.city_name);
@@ -150,18 +192,21 @@ function Index() {
         // Leave current chat untouched on failure
       }
     },
-    [sessionId, clearResolvedCity, selectCity, scrollToChat]
+    [sessionId, user?.id, queryClient, clearResolvedCity, selectCity, scrollToChat]
   );
 
-  // Start a fresh conversation with a new session id.
+  // Start a fresh conversation with a new chat id (same guest identity,
+  // so the old conversation stays in history like ChatGPT).
   const handleNewChat = useCallback(() => {
-    const id =
+    const chatId =
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    setSessionId(id);
+    const guestId = guestIdRef.current;
+    const next = guestId ? `${guestId}:${chatId}` : chatId;
+    setSessionId(next);
     try {
-      window.localStorage.setItem("elexousia_chat_session_id", id);
+      window.localStorage.setItem("elexousia_chat_session_id", chatId);
     } catch { /* ignore */ }
     setMessages(initialChat);
     clearResolvedCity();
@@ -218,9 +263,34 @@ function Index() {
       );
       setStreamingMessageId(null);
     } finally {
-      // Reconcile optimistic history entry with the real conversation row
-      // (created server-side once the exchange is persisted).
-      queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      // Reconcile optimistic history entry with the real conversation row.
+      // Poll the server until the row for THIS session appears (capped at
+      // ~6s) before invalidating — otherwise a refetch that races the DB
+      // commit wipes the optimistic entry and the history "disappears".
+      const sentSession = sessionId;
+      const guestToken = sentSession?.split(":")[0];
+      const reconcile = async (attempt: number) => {
+        try {
+          const res = await chatHistoryApi.listConversations(
+            user ? undefined : guestToken,
+            ""
+          );
+          const found = sentSession
+            ? res.conversations.some((c) => c.session_id === sentSession)
+            : true;
+          if (found || attempt >= 5) {
+            queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+          } else {
+            setTimeout(() => void reconcile(attempt + 1), 1200);
+          }
+        } catch {
+          queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+        }
+      };
+      void reconcile(0);
+      // The open conversation gained a new exchange — drop its cached
+      // messages so the next visit reloads fresh history.
+      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
     }
   };
 
@@ -342,8 +412,8 @@ function Index() {
                   city={weather.city}
                   country={weather.country}
                   time={weather.local_time}
-                  temp={unit === "C" ? weather.temperature_c : weather.temperature_f}
-                  feels={unit === "C" ? weather.feels_like_c : weather.feels_like_f}
+                  temp={weather.temperature_c}
+                  feels={weather.feels_like_c}
                   condition={mapCondition(weather.condition)}
                   unit={unit}
                   humidity={weather.humidity_pct}

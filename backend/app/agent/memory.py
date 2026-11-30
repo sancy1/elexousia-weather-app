@@ -224,13 +224,18 @@ async def list_conversations(
             else:
                 if not session_id or not session_id.strip():
                     return []
+                # Guest session ids are "{guestId}:{chatId}". The caller sends
+                # the stable guest token; match every chat session it owns
+                # (exact match also covers legacy plain-UUID sessions).
+                token = session_id.strip().split(":", 1)[0]
                 sql = """
                     SELECT id, session_id, title, city_name, message_count,
                            created_at, last_active_at
                     FROM weather_conversations
-                    WHERE session_id = %s AND user_id IS NULL AND is_archived = FALSE
+                    WHERE user_id IS NULL AND is_archived = FALSE
+                      AND (session_id = %s OR session_id LIKE %s)
                 """
-                params = [session_id.strip()]
+                params = [token, f"{token}:%"]
 
             if search and search.strip():
                 sql += " AND title ILIKE %s"
@@ -326,6 +331,23 @@ async def get_conversation_messages(
     ]
 
 
+def _guest_prefix_clause(session_id: Optional[str]):
+    """
+    Guest ownership for LIST/CLEAR operations: match every chat session
+    owned by the stable guest token. Session ids are "{guestId}:{chatId}";
+    the token is the part before the first ':'. Exact match is also kept so
+    legacy plain-UUID sessions still resolve.
+    Returns (None, None) when the token is missing.
+    """
+    if not session_id or not session_id.strip():
+        return None, None
+    token = session_id.strip().split(":", 1)[0]
+    return (
+        "user_id IS NULL AND (session_id = %s OR session_id LIKE %s)",
+        [token, f"{token}:%"],
+    )
+
+
 def _ownership_clause(user_id: Optional[int], session_id: Optional[str]):
     """
     Return (sql_fragment, params) enforcing the same ownership rules as
@@ -397,7 +419,9 @@ async def clear_conversations(
     Returns the number of conversations deleted, or -1 on DB error / missing
     guest session. Never raises.
     """
-    clause, params = _ownership_clause(user_id, session_id)
+    clause, params = (
+        _guest_prefix_clause(session_id) if user_id is None else ("user_id = %s", [user_id])
+    )
     if clause is None:
         return -1
 

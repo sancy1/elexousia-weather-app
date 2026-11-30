@@ -41,6 +41,16 @@ export function optimisticAddConversation(
   );
 }
 
+/**
+ * Guest session id is sent via the X-Session-Id header (not the URL query
+ * string) so the credential stays out of access logs, proxies and browser
+ * history. The backend still accepts the legacy ?session_id= param during
+ * rollout, but new clients must not use it.
+ */
+function sessionHeaders(sessionId?: string): Record<string, string> | undefined {
+  return sessionId ? { "X-Session-Id": sessionId } : undefined;
+}
+
 export const chatHistoryApi = {
   /**
    * List conversations for the current user (auth) or guest session.
@@ -51,11 +61,11 @@ export const chatHistoryApi = {
     search?: string
   ): Promise<{ conversations: ConversationSummary[] }> {
     const params = new URLSearchParams();
-    if (sessionId) params.set("session_id", sessionId);
     if (search && search.trim()) params.set("q", search.trim());
     const qs = params.toString();
     return apiClient.get<{ conversations: ConversationSummary[] }>(
-      `/api/chat/conversations${qs ? `?${qs}` : ""}`
+      `/api/chat/conversations${qs ? `?${qs}` : ""}`,
+      { headers: sessionHeaders(sessionId) }
     );
   },
 
@@ -66,11 +76,9 @@ export const chatHistoryApi = {
     conversationId: number,
     sessionId?: string
   ): Promise<{ messages: ConversationExchange[] }> {
-    const params = new URLSearchParams();
-    if (sessionId) params.set("session_id", sessionId);
-    const qs = params.toString();
     return apiClient.get<{ messages: ConversationExchange[] }>(
-      `/api/chat/conversations/${conversationId}/messages${qs ? `?${qs}` : ""}`
+      `/api/chat/conversations/${conversationId}/messages`,
+      { headers: sessionHeaders(sessionId) }
     );
   },
 
@@ -81,11 +89,9 @@ export const chatHistoryApi = {
     conversationId: number,
     sessionId?: string
   ): Promise<{ deleted: boolean }> {
-    const params = new URLSearchParams();
-    if (sessionId) params.set("session_id", sessionId);
-    const qs = params.toString();
     return apiClient.delete<{ deleted: boolean }>(
-      `/api/chat/conversations/${conversationId}${qs ? `?${qs}` : ""}`
+      `/api/chat/conversations/${conversationId}`,
+      { headers: sessionHeaders(sessionId) }
     );
   },
 
@@ -94,11 +100,26 @@ export const chatHistoryApi = {
    * (own user history, or this guest session's history only).
    */
   async clearConversations(sessionId?: string): Promise<{ deleted: number }> {
-    const params = new URLSearchParams();
-    if (sessionId) params.set("session_id", sessionId);
-    const qs = params.toString();
     return apiClient.delete<{ deleted: number }>(
-      `/api/chat/conversations${qs ? `?${qs}` : ""}`
+      `/api/chat/conversations`,
+      { headers: sessionHeaders(sessionId) }
     );
   },
 };
+
+/**
+ * Shared React Query options for loading one conversation's messages.
+ * Keyed by user scope + conversation + session so cached messages never
+ * leak between users or guest sessions. staleTime keeps revisits instant.
+ */
+export function conversationMessagesQueryOptions(
+  conversationId: number,
+  sessionId: string | undefined,
+  scope: string
+) {
+  return {
+    queryKey: ["chat", "messages", scope, conversationId, sessionId ?? "none"],
+    queryFn: () => chatHistoryApi.getMessages(conversationId, sessionId),
+    staleTime: 5 * 60 * 1000,
+  };
+}

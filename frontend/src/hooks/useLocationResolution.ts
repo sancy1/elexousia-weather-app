@@ -44,15 +44,15 @@ function readSavedLocation(): SavedLocation | null {
   return null;
 }
 
-async function geolocationPermissionGranted(): Promise<boolean> {
+async function geolocationPermissionState(): Promise<PermissionState | null> {
   try {
-    if (!navigator.permissions?.query) return false;
+    if (!navigator.permissions?.query) return null;
     const perm = await navigator.permissions.query({
       name: "geolocation" as PermissionName,
     });
-    return perm.state === "granted";
+    return perm.state;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -100,10 +100,14 @@ export function useLocationResolution() {
         }
       }
 
-      // 2. Permission already granted → silent precise fix (no prompt).
-      //    IP lookup runs in parallel as fallback; precise wins if it arrives.
-      const granted = await geolocationPermissionGranted();
-      if (granted && "geolocation" in navigator) {
+      // 2. Try precise GPS unless the user previously denied permission.
+      //    - "granted" → silent fix, no prompt
+      //    - "prompt"  → browser shows its one-time permission dialog;
+      //                  IP estimate runs in parallel and wins only if
+      //                  the user dismisses/denies or GPS fails
+      //    - "denied"  → skip GPS entirely, IP estimate only
+      const permState = await geolocationPermissionState();
+      if (permState !== "denied" && "geolocation" in navigator) {
         setIpLookupEnabled(true);
         navigator.geolocation.getCurrentPosition(
           (pos) => {
@@ -120,7 +124,7 @@ export function useLocationResolution() {
         return;
       }
 
-      // 3. No precise permission → automatic IP-based estimate.
+      // 3. Geolocation denied/unsupported → automatic IP-based estimate.
       setIpLookupEnabled(true);
     })();
     return () => {

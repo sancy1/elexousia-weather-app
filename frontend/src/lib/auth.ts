@@ -51,21 +51,12 @@ export const authApi = {
   },
 
   /**
-   * Get debug token (for development/testing)
+   * Permanently delete the account and all associated data (GDPR Art. 17).
+   * Irreversible — the session cookie is cleared server-side.
    */
-  getDebugToken: async (): Promise<{ session_token: string | null; user_id: number; email: string; note: string }> => {
-    return apiClient.get<{ session_token: string | null; user_id: number; email: string; note: string }>("/api/auth/debug/token");
+  deleteAccount: async (): Promise<{ success: boolean; message: string }> => {
+    return apiClient.delete<{ success: boolean; message: string }>("/api/auth/account");
   },
-};
-
-/**
- * Check if user is authenticated
- * This is a client-side check - actual validation happens on the server
- */
-export const isAuthenticated = (): boolean => {
-  // We can't directly check HTTP-only cookies from JavaScript
-  // This is a basic check - real validation should be done via API calls
-  return document.cookie.includes("session_token");
 };
 
 /**
