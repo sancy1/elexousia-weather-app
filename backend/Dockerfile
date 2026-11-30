@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y \
 # Copy requirements first for better caching
 COPY requirements/base.txt requirements.txt
 
-# Install Python dependencies
-RUN pip install --no-cache-dir --user -r requirements.txt
+# Install Python dependencies into a neutral prefix (not /root/.local) so the
+# non-root runtime user can read them — /root is mode 700 and unreachable.
+RUN pip install --no-cache-dir --prefix=/opt/pydeps -r requirements.txt
 
 # Stage 2: Runtime stage - Copy app only
 FROM python:3.12-slim AS runtime
@@ -27,10 +28,11 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Python packages from builder
-COPY --from=builder /root/.local /root/.local
+COPY --from=builder /opt/pydeps /opt/pydeps
 
-# Make sure scripts in .local are usable
-ENV PATH=/root/.local/bin:$PATH
+# Make sure scripts in the prefix are usable
+ENV PATH=/opt/pydeps/bin:$PATH
+ENV PYTHONPATH=/opt/pydeps/lib/python3.12/site-packages
 
 # Create non-root user and hand over app files (F-07)
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
