@@ -3,9 +3,10 @@ import type { WeatherDetailResponse } from "@/lib/api-types";
 
 interface Props {
   data?: WeatherDetailResponse;
+  cloudCoverPct?: number;
 }
 
-export function DetailGrid({ data }: Props) {
+export function DetailGrid({ data, cloudCoverPct }: Props) {
   if (!data) {
     return null;
   }
@@ -37,10 +38,15 @@ export function DetailGrid({ data }: Props) {
     {
       icon: Cloud,
       label: "Cloud cover",
-      value: "75%",
-      sub: "Mostly cloudy",
+      value: `${cloudCoverPct ?? 0}%`,
+      sub:
+        (cloudCoverPct ?? 0) > 70
+          ? "Mostly cloudy"
+          : (cloudCoverPct ?? 0) > 30
+            ? "Partly cloudy"
+            : "Mostly clear",
       accent: "text-sky",
-      bar: 75,
+      bar: cloudCoverPct ?? 0,
     },
   ];
 

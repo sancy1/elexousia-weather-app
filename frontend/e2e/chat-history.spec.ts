@@ -177,12 +177,13 @@ test.beforeEach(async ({ page }) => {
 test("auto-detect renders weather on load", async ({ page }) => {
   await page.goto("/");
   // Lagos comes from the mocked /api/weather/auto response.
-  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 15_000 });
+  // Generous timeout: first load triggers a cold Vite compile in CI.
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
 });
 
 test("chat history: open panel, click conversation, location follows resolved city", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
 
   // Open the chat history panel (sidebar must be expanded — default state).
   await page.getByRole("button", { name: /chat history/i }).click();
@@ -201,4 +202,54 @@ test("chat history: open panel, click conversation, location follows resolved ci
   // The main location display follows the conversation's resolved city —
   // this is the regression we fixed: it must NOT stay on Lagos.
   await expect(page.getByText("Berlin").first()).toBeVisible({ timeout: 10_000 });
+});
+
+test("7-day forecast strip renders with day cards", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("7-Day Forecast")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Tue")).toBeVisible();
+});
+
+test("chat send streams the mocked reply", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
+
+  const input = page.getByPlaceholder("Ask about any city or get detailed forecast info…");
+  await input.fill("what is the weather in Paris");
+  await input.press("Enter");
+
+  await expect(page.getByText("what is the weather in Paris")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Mock reply")).toBeVisible({ timeout: 10_000 });
+});
+
+test("compare cities shows the verdict", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
+
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page.getByText(/is warmer than/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Warmer").first()).toBeVisible();
+});
+
+test("quick menu shows brand, location and units", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
+
+  await page.getByTitle("Quick menu").click();
+  await expect(page.getByText("Elexousia Weather")).toBeVisible();
+  await expect(page.getByText("Units")).toBeVisible();
+  await expect(page.getByText("Live").first()).toBeVisible();
+});
+
+test("collapsed sidebar switches to icon rail without overflow", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
+
+  await page.getByTitle("Collapse to icons").click();
+
+  // Icon-only controls appear; labelled sections disappear.
+  await expect(page.getByTitle("Chat history")).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTitle("Add location")).toBeVisible();
+  await expect(page.getByText("Search History", { exact: true })).toBeHidden();
 });

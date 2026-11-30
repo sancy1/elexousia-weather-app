@@ -69,9 +69,18 @@ const MIN_W = 220;
 const MAX_W = 420;
 const COLLAPSED_W = 68;
 
+const readStored = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+};
+
 export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobileClose, currentCity, sessionId, onLoadConversation, onNewChat, onConversationDeleted }: Props) {
-  const [width, setWidth] = useState(280);
-  const [collapsed, setCollapsed] = useState(false);
+  const [width, setWidth] = useState(() => readStored("elexousia_sidebar_width", 280));
+  const [collapsed, setCollapsed] = useState(() => readStored("elexousia_sidebar_collapsed", false));
   const [sidebarView, setSidebarView] = useState<"main" | "history">("main");
   const [searchQuery, setSearchQuery] = useState("");
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
@@ -86,7 +95,14 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
   const { user, loading } = useAuth();
 
   useEffect(() => {
-    const onMove = (e: MouseEvent) => {
+    try {
+      window.localStorage.setItem("elexousia_sidebar_width", JSON.stringify(width));
+      window.localStorage.setItem("elexousia_sidebar_collapsed", JSON.stringify(collapsed));
+    } catch { /* ignore */ }
+  }, [width, collapsed]);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
       if (!dragging.current) return;
       const w = Math.min(MAX_W, Math.max(MIN_W, e.clientX));
       setWidth(w);
@@ -97,11 +113,13 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [collapsed]);
 
@@ -112,7 +130,8 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
     }
   }, [user, loading]);
 
-  const startDrag = () => {
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
     dragging.current = true;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
@@ -319,6 +338,25 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
           <MessageSquare className="h-4 w-4 text-primary-glow" />
           Chat History
         </button>
+      )}
+
+      {!showLabels && (
+        <div className="mx-2 mt-3 flex flex-col items-center gap-2">
+          <button
+            onClick={() => setSidebarView("history")}
+            className="h-10 w-10 flex items-center justify-center rounded-lg bg-secondary/60 hover:bg-secondary border border-border text-foreground transition-all"
+            title="Chat history"
+          >
+            <MessageSquare className="h-4 w-4 text-primary-glow" />
+          </button>
+          <button
+            onClick={() => { setCollapsed(false); setShowAddLocation(true); }}
+            className="h-10 w-10 flex items-center justify-center rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/40 text-primary transition-all"
+            title="Add location"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
       )}
 
       {showLabels && showAddLocation && (
@@ -568,29 +606,16 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
         style={{ width: effectiveWidth }}
       >
         {content(!collapsed)}
-        {!collapsed && (
-          <div
-            onMouseDown={startDrag}
-            onDoubleClick={() => setWidth(280)}
-            className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize group z-30"
-          >
-            <div className="absolute inset-y-0 right-0 w-px bg-border group-hover:bg-primary-glow transition-colors" />
-            <div className="absolute top-1/2 -translate-y-1/2 right-[-3px] h-10 w-1.5 rounded-full bg-primary/0 group-hover:bg-primary/40 transition-colors" />
-          </div>
-        )}
-      </aside>
-
-      {/* {mobileOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex animate-fade-in">
-          <div
-            onClick={onMobileClose}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-          />
-          <aside className="relative w-[280px] max-w-[80vw] flex flex-col border-r border-border bg-background-elevated animate-slide-up">
-            {content(true)}
-          </aside>
+        <div
+          onPointerDown={startDrag}
+          onDoubleClick={() => setWidth(280)}
+          className="absolute top-0 right-0 h-full w-2 cursor-col-resize group z-30 touch-none"
+          title="Drag to resize"
+        >
+          <div className="absolute inset-y-0 right-0 w-px bg-border group-hover:bg-primary-glow transition-colors" />
+          <div className="absolute top-1/2 -translate-y-1/2 right-[-3px] h-10 w-1.5 rounded-full bg-primary/0 group-hover:bg-primary/40 transition-colors" />
         </div>
-      )} */}
+      </aside>
 
       {mobileOpen && (
       <div className="md:hidden fixed inset-0 z-50 flex animate-fade-in">

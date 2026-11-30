@@ -149,7 +149,7 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <span className="text-[13px] font-semibold tracking-tight flex-1">Chat History</span>
+        <span className={`text-[13px] font-semibold tracking-tight flex-1 ${showLabels ? "" : "hidden"}`}>Chat History</span>
         <button
           onClick={() => refetch()}
           className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
@@ -160,14 +160,18 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
       </div>
 
       {/* New chat + search */}
-      <div className="px-3 pt-3 space-y-2 shrink-0">
+      <div className={`px-3 pt-3 space-y-2 shrink-0 ${showLabels ? "" : "flex flex-col items-center gap-2 px-0"}`}>
         <button
           onClick={onNewChat}
-          className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/40 text-primary text-[13px] font-medium transition-all"
+          title="New chat"
+          className={`flex items-center justify-center gap-2 h-9 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/40 text-primary text-[13px] font-medium transition-all ${
+            showLabels ? "w-full" : "w-9"
+          }`}
         >
           <Plus className="h-4 w-4" />
-          New chat
+          {showLabels && "New chat"}
         </button>
+        {showLabels && (
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
@@ -178,7 +182,8 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
             className="w-full h-9 pl-9 pr-3 rounded-lg bg-secondary/60 border border-border text-[13px] placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary/50 transition-all"
           />
         </div>
-        {!user && !authLoading && (
+        )}
+        {!user && !authLoading && showLabels && (
           <p className="text-[11px] text-muted-foreground flex items-start gap-1.5 px-1">
             <User className="h-3 w-3 mt-0.5 shrink-0" />
             Guest · history saved for this session only. Sign in to keep it across devices.
@@ -188,14 +193,17 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
 
       {/* Clear all */}
       {conversations.length > 0 && (
-        <div className="px-3 pt-2 shrink-0">
+        <div className={`pt-2 shrink-0 ${showLabels ? "px-3" : "flex justify-center"}`}>
           <button
             onClick={handleClearAll}
             disabled={clearing}
-            className="w-full flex items-center justify-center gap-2 h-8 rounded-lg text-[12px] text-destructive/80 hover:text-destructive hover:bg-destructive/10 border border-destructive/20 transition-all disabled:opacity-50"
+            title="Clear all history"
+            className={`flex items-center justify-center gap-2 h-8 rounded-lg text-[12px] text-destructive/80 hover:text-destructive hover:bg-destructive/10 border border-destructive/20 transition-all disabled:opacity-50 ${
+              showLabels ? "w-full" : "w-9"
+            }`}
           >
             {clearing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-            Clear all history
+            {showLabels && "Clear all history"}
           </button>
         </div>
       )}
@@ -234,14 +242,37 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
             if (items.length === 0) return null;
             return (
               <div key={group} className="mb-3">
-                <div className="px-2 mb-1.5">
-                  <span className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                    {group}
-                  </span>
-                </div>
+                {showLabels && (
+                  <div className="px-2 mb-1.5">
+                    <span className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                      {group}
+                    </span>
+                  </div>
+                )}
                 <div className="space-y-1">
                   {items.map((conv) => {
                     const isActive = !!activeSessionId && conv.session_id === activeSessionId;
+                    // Collapsed icon-rail mode: icon-only buttons, no text.
+                    if (!showLabels) {
+                      return (
+                        <button
+                          key={conv.id}
+                          onClick={() => onSelectConversation(conv)}
+                          onPointerDown={() => {
+                            const scope = user?.id != null ? `u${user.id}` : "guest";
+                            queryClient.prefetchQuery(
+                              conversationMessagesQueryOptions(conv.id, conv.session_id, scope)
+                            );
+                          }}
+                          title={conv.title}
+                          className={`w-full flex justify-center py-2 rounded-lg transition-all group ${
+                            isActive ? "bg-accent/80 shadow-[inset_0_0_0_1px_var(--border)]" : "hover:bg-accent/40"
+                          }`}
+                        >
+                          <MessageSquare className={`h-4 w-4 ${isActive ? "text-primary-glow" : "text-muted-foreground group-hover:text-primary-glow"} transition-colors`} />
+                        </button>
+                      );
+                    }
                     return (
                     <div
                       key={conv.id}
@@ -314,9 +345,9 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
       </div>
 
       {/* Signed-in identity — same display as the main sidebar footer */}
-      <div className="border-t border-border p-3 shrink-0">
+      <div className={`border-t border-border p-3 shrink-0 ${showLabels ? "" : "flex justify-center"}`}>
         {!authLoading && user ? (
-          <div className="flex items-center gap-3">
+          <div className={`flex items-center gap-3 ${showLabels ? "" : "justify-center"}`}>
             <div className="h-8 w-8 rounded-full bg-gradient-to-br from-primary-glow to-primary flex items-center justify-center text-[11px] font-semibold shrink-0 overflow-hidden">
               {user.avatar_url ? (
                 <img src={user.avatar_url} alt={user.name} className="h-full w-full object-cover" />
@@ -324,20 +355,28 @@ export function ChatHistoryPanel({ onBack, onSelectConversation, onNewChat, onCo
                 <span className="text-white">{user.initials}</span>
               )}
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-[12px] font-medium truncate text-white">{user.name}</div>
-              <div className="text-[10px] text-gray-400">{user.email}</div>
-            </div>
-            <UserMenu />
+            {showLabels && (
+              <>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[12px] font-medium truncate text-white">{user.name}</div>
+                  <div className="text-[10px] text-gray-400">{user.email}</div>
+                </div>
+                <UserMenu />
+              </>
+            )}
           </div>
         ) : !authLoading && !user ? (
-          <div className="space-y-2">
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-              <User className="h-3 w-3 shrink-0" />
-              Guest · history saved for this session only
-            </p>
-            <LoginButton compact={!showLabels} />
-          </div>
+          showLabels ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <User className="h-3 w-3 shrink-0" />
+                Guest · history saved for this session only
+              </p>
+              <LoginButton compact={!showLabels} />
+            </div>
+          ) : (
+            <LoginButton compact />
+          )
         ) : null}
       </div>
     </div>

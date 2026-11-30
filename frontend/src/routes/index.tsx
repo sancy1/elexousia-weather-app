@@ -5,6 +5,7 @@ import { CloudSun, AlertCircle, Check, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/weather/Sidebar";
 import { TopBar } from "@/components/weather/TopBar";
 import { HeroCard } from "@/components/weather/HeroCard";
+import { ForecastStrip } from "@/components/weather/ForecastStrip";
 import { DetailGrid } from "@/components/weather/DetailGrid";
 import { WhatToWear } from "@/components/weather/WhatToWear";
 import { CompareCities } from "@/components/weather/CompareCities";
@@ -13,6 +14,7 @@ import { PromptBar } from "@/components/weather/PromptBar";
 import { initialChat, type ChatMessage } from "@/components/weather/data";
 import { useLocationResolution } from "@/hooks/useLocationResolution";
 import { useWeather } from "@/hooks/useWeather";
+import { useForecast } from "@/hooks/useForecast";
 import { useWeatherDetail } from "@/hooks/useWeatherDetail";
 import { useClothingAdvice } from "@/hooks/useClothingAdvice";
 import { useChat } from "@/hooks/useChat";
@@ -31,6 +33,7 @@ function Index() {
   const queryClient = useQueryClient();
   const [unit, setUnit] = useState<"C" | "F">("C");
   const [activeHistory, setActiveHistory] = useState("1");
+  const [selectedDay, setSelectedDay] = useState(0);
   const [messages, setMessages] = useState<ChatMessage[]>(initialChat);
   const [mobileNav, setMobileNav] = useState(false);
   const {
@@ -102,6 +105,7 @@ function Index() {
   const today = new Date().toISOString().split('T')[0];
   const { data: detailData, isLoading: detailLoading } = useWeatherDetail(city, today, true, coords ?? undefined);
   const { data: clothingData } = useClothingAdvice(city, true, coords ?? undefined);
+  const { data: forecastData } = useForecast(city, !!city, 7, coords ?? undefined);
 
   // 3. Chat functionality
   const { sendMessage, isStreaming, currentResponse, resolvedCity, clearResolvedCity } = useChat();
@@ -428,7 +432,14 @@ function Index() {
                   uvIndex={weather.uv_index}
                   visibilityKm={weather.visibility_km}
                 />
-                <DetailGrid data={detailData} />
+                <ForecastStrip
+                  selected={selectedDay}
+                  onSelect={setSelectedDay}
+                  unit={unit}
+                  data={forecastData}
+                  city={city}
+                />
+                <DetailGrid data={detailData} cloudCoverPct={weather.cloud_cover_pct} />
                 <WhatToWear data={clothingData} unit={unit} />
                 <CompareCities unit={unit} />
               </>
