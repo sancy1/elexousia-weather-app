@@ -78,7 +78,6 @@ export function useChat() {
       abortControllerRef.current = new AbortController();
 
       try {
-        console.log(`Sending chat message: ${message}`);
         const stream = await weatherApi.chatStream(
           message,
           sessionId,
@@ -99,7 +98,6 @@ export function useChat() {
           if (!line.startsWith("data: ")) return;
           try {
             const event: ChatEvent = JSON.parse(line.slice(6));
-            console.log("Chat event received:", event);
 
             if (event.type === "resolved_city" && event.city) {
               setResolvedCity(event.city);

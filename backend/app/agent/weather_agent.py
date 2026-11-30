@@ -268,7 +268,7 @@ class WeatherAgent:
                     session_id=session_id,
                     user_id=user_id,
                     first_message=message,
-                    city_name=city_context or resolved_city,
+                    city_name=resolved_city or city_context,
                 )
                 await save_exchange(
                     session_id=session_id,
@@ -277,6 +277,7 @@ class WeatherAgent:
                     bot_response="".join(assistant_response_parts),
                     conversation_id=conversation_id,
                     city_resolved=resolved_city or city_context,
+                    conversation_city=resolved_city,
                 )
 
             yield {"type": "done"}

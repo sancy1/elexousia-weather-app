@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { HeartPulse, ShieldCheck, ShieldAlert, Activity } from "lucide-react";
+import { env } from "@/lib/env";
 
 export const Route = createFileRoute("/health")({
   component: HealthComponent,
@@ -19,8 +20,7 @@ function HealthComponent() {
 
   useEffect(() => {
     const checkHealth = async () => {
-      // Use VITE_API_URL if available, otherwise fallback to local
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
+      const apiUrl = env.API_BASE_URL;
       
       try {
         const response = await fetch(`${apiUrl}/api/health`, {
@@ -100,7 +100,11 @@ function HealthComponent() {
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Raw Diagnostic Data</p>
                 <pre className="max-h-64 overflow-auto rounded-xl bg-black/90 p-4 font-mono text-[13px] text-green-400 scrollbar-thin">
-                  {JSON.stringify(health, null, 2)}
+                  {JSON.stringify(
+                    { status: health?.status, error: health?.error },
+                    null,
+                    2
+                  )}
                 </pre>
               </div>
 

@@ -146,7 +146,7 @@ function Index() {
           conv.session_id || sessionId || undefined,
           scope
         );
-        const toMessages = (exchanges: { user_message?: string | null; bot_response?: string | null }[]) => {
+        const toMessages = (exchanges: { user_message?: string | null; bot_response?: string | null; city_resolved?: string | null }[]) => {
           const loaded: ChatMessage[] = [];
           exchanges.forEach((ex, i) => {
             if (ex.user_message) {
@@ -183,8 +183,14 @@ function Index() {
             : conv.session_id;
           window.localStorage.setItem("elexousia_chat_session_id", chatPart);
         } catch { /* ignore */ }
-        if (conv.city_name) {
-          selectCity(conv.city_name);
+        // Restore the location this conversation was actually about. The
+        // last exchange's city_resolved is authoritative (legacy rows may
+        // have stored the ambient context city in city_name instead).
+        const convCity =
+          [...exchanges].reverse().find((e) => e.city_resolved)?.city_resolved ||
+          conv.city_name;
+        if (convCity) {
+          selectCity(convCity);
         }
         clearResolvedCity();
         scrollToChat();

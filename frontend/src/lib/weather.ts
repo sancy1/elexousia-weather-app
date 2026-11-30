@@ -134,8 +134,6 @@ export const weatherApi = {
     signal?: AbortSignal
   ): Promise<ReadableStream> {
     const apiUrl = `${env.API_BASE_URL}/api/chat`;
-    console.log(`Chat API URL: ${apiUrl}`);
-    console.log(`Sending chat:`, { message, sessionId, cityContext, unit });
 
     const response = await fetch(apiUrl, {
       method: "POST",
@@ -151,8 +149,6 @@ export const weatherApi = {
         unit,
       }),
     });
-
-    console.log(`Chat response status: ${response.status} ${response.statusText}`);
 
     if (!response.ok) {
       const errorText = await response.text();

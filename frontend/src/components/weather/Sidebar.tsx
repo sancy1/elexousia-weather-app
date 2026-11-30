@@ -1503,15 +1503,7 @@ export function Sidebar({ activeId, onSelect, onCitySelect, mobileOpen, onMobile
       alert("Location saved successfully!");
     } catch (error: any) {
       console.error("Saved location: Failed to save location:", error);
-      let errorMsg = "Unknown error";
-      if (error.detail) {
-        errorMsg = error.detail;
-      } else if (error.message) {
-        errorMsg = error.message;
-      } else if (typeof error === "string") {
-        errorMsg = error;
-      }
-      alert(`Failed to save location: ${errorMsg}`);
+      alert("Failed to save location. Please try again.");
     } finally {
       setIsSaving(false); // Stop loading regardless of success or failure
     }

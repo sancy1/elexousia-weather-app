@@ -98,6 +98,7 @@ async def save_exchange(
     bot_response: str,
     conversation_id: Optional[int] = None,
     city_resolved: Optional[str] = None,
+    conversation_city: Optional[str] = None,
 ) -> bool:
     """
     Persist one exchange (user message + assistant response) to
@@ -133,10 +134,11 @@ async def save_exchange(
                     """
                     UPDATE weather_conversations
                     SET message_count = message_count + 1,
-                        last_active_at = NOW()
+                        last_active_at = NOW(),
+                        city_name = COALESCE(%s, city_name)
                     WHERE id = %s;
                     """,
-                    (conversation_id,),
+                    (conversation_city, conversation_id),
                 )
             conn.commit()
             cursor.close()

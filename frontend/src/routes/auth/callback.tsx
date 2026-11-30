@@ -5,6 +5,7 @@
 import React from "react";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "@/contexts/AuthContext";
+import { authApi } from "@/lib/auth";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/auth/callback")({
@@ -34,6 +35,10 @@ function AuthCallback() {
           
           // Small delay to allow AuthContext state to propagate
           await new Promise((resolve) => setTimeout(resolve, 500));
+          
+          // The ?success= flag is client-controlled — verify the session
+          // cookie actually authenticates before treating login as done.
+          await authApi.getCurrentUser();
           
           console.log("OAuth callback: Success. Navigating to dashboard.");
           // SPA-friendly redirect
