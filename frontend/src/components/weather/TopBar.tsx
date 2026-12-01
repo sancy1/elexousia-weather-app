@@ -55,7 +55,7 @@ export function TopBar({ city, unit, onUnit, onMenu, user, onLocate, locating, l
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="h-9 w-9 flex items-center justify-center rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              className="h-9 w-9 flex items-center justify-center rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors shrink-0 md:hidden"
               title="Quick menu"
             >
               <LayoutGrid className="h-4 w-4" />
@@ -121,10 +121,10 @@ export function TopBar({ city, unit, onUnit, onMenu, user, onLocate, locating, l
 
         {/* Brand — always visible on every device */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-primary to-primary-glow flex items-center justify-center shadow-[0_0_16px_-6px_var(--primary-glow)]">
+          <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-primary to-primary-glow flex items-center justify-center shadow-[0_0_16px_-6px_var(--primary-glow)] md:hidden">
             <CloudSun className="h-3.5 w-3.5 text-primary-foreground" strokeWidth={2.5} />
           </div>
-          <span className="text-[14px] font-semibold tracking-tight whitespace-nowrap">Elexousia</span>
+          <span className="text-[14px] font-semibold tracking-tight whitespace-nowrap md:hidden">Elexousia</span>
           <span className="hidden sm:inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 text-primary-glow font-medium tracking-wider uppercase whitespace-nowrap">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
             Live
