@@ -233,13 +233,15 @@ test("compare cities shows the verdict", async ({ page }) => {
 });
 
 test("quick menu shows brand, location and units", async ({ page }) => {
+  // Quick menu trigger is hidden on md+ screens (sidebar provides identity there).
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(page.getByText("Lagos").first()).toBeVisible({ timeout: 25_000 });
 
   await page.getByTitle("Quick menu").click();
   await expect(page.getByText("Elexousia Weather")).toBeVisible();
   await expect(page.getByText("Units")).toBeVisible();
-  await expect(page.getByText("Live").first()).toBeVisible();
+  await expect(page.getByRole("menu").getByText("Live")).toBeVisible();
 });
 
 test("collapsed sidebar switches to icon rail without overflow", async ({ page }) => {
