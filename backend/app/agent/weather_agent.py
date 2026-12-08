@@ -109,25 +109,27 @@ Change from original:
     to the standard bind_tools() path for those providers.
 """
 
-from typing import Dict, Any, Optional, AsyncIterator
-import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.prebuilt import create_react_agent
-from langchain_core.messages import HumanMessage, AIMessage
 
-from app.agent.prompts import SYSTEM_PROMPT
-
-# ── CHANGED: import get_llm_with_tools instead of get_llm ────────────────────
+from app.agent.guardrails import should_refuse_query
 from app.agent.llm_provider import get_llm_with_tools
-
+from app.agent.memory import ensure_conversation, load_history, save_exchange
+from app.agent.prompts import SYSTEM_PROMPT
+from app.agent.retrieval import (
+    RetrievedContext,
+    format_retrieved_context,
+    retrieve_city_context,
+)
 from app.agent.tools.weather_tools import (
-    get_current_weather,
-    get_weather_forecast,
     compare_weather,
     get_clothing_advice,
+    get_current_weather,
+    get_weather_forecast,
 )
-from app.agent.tools.city_resolver import resolve_city
-from app.agent.retrieval import retrieve_city_context, format_retrieved_context, RetrievedContext
-from app.agent.memory import ensure_conversation, load_history, save_exchange
 from app.core.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -161,11 +163,11 @@ class WeatherAgent:
     async def run_query(
         self,
         message: str,
-        session_id: Optional[str] = None,
-        city_context: Optional[str] = None,
+        session_id: str | None = None,
+        city_context: str | None = None,
         unit: str = "C",
-        user_id: Optional[int] = None,
-    ) -> AsyncIterator[Dict[str, Any]]:
+        user_id: int | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         """
         Run a weather query with streaming support.
 
@@ -181,7 +183,28 @@ class WeatherAgent:
         """
         yield {"type": "start", "session_id": session_id}
 
-        conversation_id: Optional[int] = None
+        # ── Guardrails: check for off-topic or prompt injection ──
+        should_refuse, refusal_reason = should_refuse_query(message)
+        if should_refuse:
+            logger.warning(
+                f"Query refused: user_id={user_id}, reason={refusal_reason}, query='{message}'"
+            )
+            if refusal_reason == "prompt_injection":
+                yield {
+                    "type": "refusal",
+                    "reason": "prompt_injection",
+                    "message": "I cannot process that request. I can only answer questions about weather and weather-related topics.",
+                }
+            else:  # off_topic
+                yield {
+                    "type": "refusal",
+                    "reason": "off_topic",
+                    "message": "I can only answer questions about weather and weather-related topics. Would you like help with weather information instead?",
+                }
+            yield {"type": "done"}
+            return
+
+        conversation_id: int | None = None
         assistant_response_parts: list[str] = []
 
         try:
@@ -217,7 +240,7 @@ class WeatherAgent:
 
             result = await self.graph.ainvoke({"messages": messages})
 
-            resolved_city: Optional[str] = None
+            resolved_city: str | None = None
 
             # result["messages"] includes loaded history — only process the
             # tail after the last HumanMessage (the current turn) so prior
@@ -296,9 +319,9 @@ class WeatherAgent:
 
 def _enrich_message(
     message: str,
-    city_context: Optional[str],
+    city_context: str | None,
     unit: str,
-    retrieved_context: Optional[str] = None,
+    retrieved_context: str | None = None,
 ) -> str:
     """
     Optionally prepend city/unit/retrieved-context to the user message.
@@ -326,7 +349,7 @@ def _enrich_message(
 
 # ── SINGLETON ─────────────────────────────────────────────────────────────────
 
-_agent_instance: Optional[WeatherAgent] = None
+_agent_instance: WeatherAgent | None = None
 
 
 def get_agent() -> WeatherAgent:

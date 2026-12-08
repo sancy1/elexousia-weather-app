@@ -236,11 +236,13 @@ export interface ChatRequest {
 }
 
 export interface ChatEvent {
-  type: "content" | "error" | "done" | "tool_call";
+  type: "content" | "error" | "done" | "tool_call" | "refusal";
   content?: string;
   detail?: string;
   tool_name?: string;
   tool_result?: string;
+  reason?: "off_topic" | "prompt_injection";
+  message?: string; // Refusal message
 }
 
 export interface StopChatResponse {
