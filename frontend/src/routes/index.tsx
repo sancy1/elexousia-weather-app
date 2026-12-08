@@ -1,7 +1,7 @@
  import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CloudSun, AlertCircle, Check, RefreshCw } from "lucide-react";
+import { ArrowDown, CloudSun, AlertCircle, Check, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/weather/Sidebar";
 import { TopBar } from "@/components/weather/TopBar";
 import { HeroCard } from "@/components/weather/HeroCard";
@@ -18,6 +18,7 @@ import { useForecast } from "@/hooks/useForecast";
 import { useWeatherDetail } from "@/hooks/useWeatherDetail";
 import { useClothingAdvice } from "@/hooks/useClothingAdvice";
 import { useChat } from "@/hooks/useChat";
+import { useChatScroll } from "@/hooks/useChatScroll";
 import { useAuth } from "@/contexts/AuthContext";
 import { optimisticAddConversation, conversationMessagesQueryOptions, chatHistoryApi } from "@/lib/chat-history";
 import type { ConversationSummary } from "@/lib/api-types";
@@ -110,6 +111,14 @@ function Index() {
   // 3. Chat functionality
   const { sendMessage, isStreaming, currentResponse, resolvedCity, clearResolvedCity } = useChat();
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const {
+    contentRef: chatContentScrollRef,
+    containerRef: chatScrollRef,
+    handleScroll: handleChatScroll,
+    handleContentScroll: handleChatContentScroll,
+    scrollToLatest: scrollChatToLatest,
+    showJumpToLatest,
+  } = useChatScroll(messages.length, messages[messages.length - 1]?.text ?? "", isStreaming);
 
   const handleCitySelect = useCallback(
     (next: string) => {
@@ -128,15 +137,13 @@ function Index() {
   }, [resolvedCity, selectCity]);
 
   const scrollToChat = useCallback(() => {
-    // Let React render the loaded messages, then bring the chat into view.
+    // Let React render the loaded messages, then bring the latest exchange into view.
     requestAnimationFrame(() => {
       setTimeout(() => {
-        document
-          .getElementById("chat-thread")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        scrollChatToLatest("smooth");
       }, 50);
     });
-  }, []);
+  }, [scrollChatToLatest]);
 
   // Load a past conversation into the chat area and continue its session.
   const handleLoadConversation = useCallback(
@@ -236,6 +243,7 @@ function Index() {
 
   const handleSend = async (text: string) => {
     const id = Date.now().toString();
+    scrollChatToLatest("smooth");
     setMessages((m) => [...m, { id, role: "user", text, time: "now" }]);
 
     // Optimistically surface this session in Chat History the moment the
@@ -371,7 +379,11 @@ function Index() {
           approximate={locationStatus === "resolved_approximate"}
         />
 
-        <div className="flex-1 overflow-y-auto scrollbar-thin">
+        <div
+          ref={chatContentScrollRef}
+          onScroll={handleChatContentScroll}
+          className="flex-1 overflow-y-auto scrollbar-thin"
+        >
           <div className="w-full max-w-[1100px] mx-auto px-4 sm:px-6 py-6 space-y-6 transition-all">
             {isLoading ? (
               <div className="flex items-center justify-center py-20">
@@ -444,13 +456,33 @@ function Index() {
                 <CompareCities unit={unit} />
               </>
             ) : null}
-            <div id="chat-thread">
-              <ChatThread 
-                messages={messages} 
-                isTyping={isStreaming} 
-                agentName="Elexousia Weather Agent"
-                dataLocation={weatherData?.city || ""}
-              />
+            <div>
+              <div
+                id="chat-thread"
+                ref={chatScrollRef}
+                onScroll={handleChatScroll}
+                role="region"
+                aria-label="Chat messages"
+                className="max-h-[70vh] overflow-y-auto overscroll-contain scrollbar-thin"
+              >
+                <ChatThread
+                  messages={messages}
+                  isTyping={isStreaming}
+                  agentName="Elexousia Weather Agent"
+                  dataLocation={weatherData?.city || ""}
+                />
+              </div>
+              {showJumpToLatest && (
+                <button
+                  type="button"
+                  onClick={() => scrollChatToLatest("smooth")}
+                  className="fixed bottom-28 left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-background/95 px-4 py-2 text-xs font-medium text-foreground shadow-lg backdrop-blur transition-colors hover:bg-accent"
+                  aria-label="Jump to latest message"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                  Jump to latest
+                </button>
+              )}
             </div>
           </div>
         </div>

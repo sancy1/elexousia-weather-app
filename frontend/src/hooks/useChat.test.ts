@@ -68,6 +68,46 @@ describe("useChat streaming", () => {
     expect(result.current.currentResponse).toBe("part-Apart-B");
   });
 
+  it("renders intentional refusal events instead of leaving an empty response", async () => {
+    const refusal =
+      "I’m focused on weather intelligence. I can help with forecasts. What city should I check?";
+    mockedChatStream.mockResolvedValue(
+      streamFromChunks([
+        sse({ type: "refusal", reason: "off_topic", message: refusal }),
+        sse({ type: "done" }),
+      ]) as never
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.sendMessage("Tell me a joke");
+    });
+
+    expect(result.current.currentResponse).toBe(refusal);
+    expect(result.current.isStreaming).toBe(false);
+  });
+
+  it("removes invisible and replacement characters from streamed weather text", async () => {
+    mockedChatStream.mockResolvedValue(
+      streamFromChunks([
+        sse({
+          type: "token",
+          content: "**Temperature:** 3.9 °C – sunny\u200b, ob\uFFFDserved.",
+        }),
+        sse({ type: "done" }),
+      ]) as never
+    );
+
+    const { result } = renderHook(() => useChat());
+    await act(async () => {
+      await result.current.sendMessage("What is the weather in New York?");
+    });
+
+    expect(result.current.currentResponse).toBe(
+      "**Temperature:** 3.9 °C – sunny, ob served."
+    );
+  });
+
   it("emits resolved_city from tool-call events", async () => {
     mockedChatStream.mockResolvedValue(
       streamFromChunks([

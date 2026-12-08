@@ -109,10 +109,12 @@ Change from original:
     to the standard bind_tools() path for those providers.
 """
 
+import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.prebuilt import create_react_agent
 
 from app.agent.guardrails import should_refuse_query
@@ -186,20 +188,26 @@ class WeatherAgent:
         # ── Guardrails: check for off-topic or prompt injection ──
         should_refuse, refusal_reason = should_refuse_query(message)
         if should_refuse:
-            logger.warning(
-                f"Query refused: user_id={user_id}, reason={refusal_reason}, query='{message}'"
-            )
+            logger.warning("Query refused: user_id=%s, reason=%s", user_id, refusal_reason)
             if refusal_reason == "prompt_injection":
                 yield {
                     "type": "refusal",
                     "reason": "prompt_injection",
-                    "message": "I cannot process that request. I can only answer questions about weather and weather-related topics.",
+                    "message": (
+                        "I can’t ignore my weather-focused instructions. I can help with current "
+                        "weather, forecasts, city comparisons, air quality, and clothing "
+                        "recommendations. Which location would you like to check?"
+                    ),
                 }
             else:  # off_topic
                 yield {
                     "type": "refusal",
                     "reason": "off_topic",
-                    "message": "I can only answer questions about weather and weather-related topics. Would you like help with weather information instead?",
+                    "message": (
+                        "I’m focused on weather intelligence. I can help with current conditions, "
+                        "forecasts, city comparisons, air quality, and clothing recommendations. "
+                        "What city or location would you like weather information for?"
+                    ),
                 }
             yield {"type": "done"}
             return
@@ -251,17 +259,26 @@ class WeatherAgent:
                 default=-1,
             )
             current_turn_messages = result_messages[last_human_idx + 1 :]
+            formatted_current_weather = _format_current_weather_response(
+                message,
+                current_turn_messages,
+                unit,
+            )
 
             for msg in current_turn_messages:
                 if isinstance(msg, AIMessage):
                     # Stream text content tokens
-                    if isinstance(msg.content, str) and msg.content.strip():
+                    if (
+                        not formatted_current_weather
+                        and isinstance(msg.content, str)
+                        and msg.content.strip()
+                    ):
                         assistant_response_parts.append(msg.content)
                         yield {"type": "token", "content": msg.content}
 
                     # Gemini thinking models may return content as a list of
                     # parts (thought parts + text parts).  Extract text parts.
-                    elif isinstance(msg.content, list):
+                    elif not formatted_current_weather and isinstance(msg.content, list):
                         for part in msg.content:
                             if isinstance(part, dict) and part.get("type") == "text":
                                 text = part.get("text", "")
@@ -281,6 +298,10 @@ class WeatherAgent:
                                 args = tool_call.get("args", {})
                                 if "city" in args and resolved_city is None:
                                     resolved_city = args["city"]
+
+            if formatted_current_weather:
+                assistant_response_parts.append(formatted_current_weather)
+                yield {"type": "token", "content": formatted_current_weather}
 
             if resolved_city:
                 yield {"type": "resolved_city", "city": resolved_city}
@@ -315,6 +336,157 @@ class WeatherAgent:
 
 
 # ── HELPERS ───────────────────────────────────────────────────────────────────
+
+def _is_direct_current_weather_request(message: str) -> bool:
+    has_current_conditions = re.search(
+        r"\b(weather|conditions?|temperature|humidity|wind|uv|cloud cover)\b",
+        message,
+        re.IGNORECASE,
+    )
+    asks_for_other_weather_information = re.search(
+        r"\b(forecast|tomorrow|next week|this week|compare|versus|vs|wear|outfit|clothing|"
+        r"hik(?:e|ing)|travel|picnic|camping)\b",
+        message,
+        re.IGNORECASE,
+    )
+    return bool(has_current_conditions and not asks_for_other_weather_information)
+
+
+def _format_current_weather_response(
+    message: str,
+    messages: list[Any],
+    unit: str,
+) -> str | None:
+    if not _is_direct_current_weather_request(message):
+        return None
+
+    tool_messages = [msg for msg in messages if isinstance(msg, ToolMessage)]
+    current_weather_messages = [
+        msg for msg in tool_messages if msg.name == "get_current_weather"
+    ]
+    if len(current_weather_messages) != 1 or len(tool_messages) != 1:
+        return None
+
+    content = current_weather_messages[0].content
+    if not isinstance(content, str):
+        return None
+
+    try:
+        result = json.loads(content)
+    except json.JSONDecodeError:
+        return None
+
+    data = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(data, dict) or result.get("status") != "success":
+        return None
+
+    city = data.get("city")
+    country = data.get("country")
+    condition = data.get("condition")
+    advice = data.get("advice")
+    if (
+        not isinstance(city, str)
+        or not isinstance(country, str)
+        or not isinstance(condition, str)
+        or not isinstance(advice, str)
+    ):
+        return None
+    city = _clean_weather_text(city)
+    country = _clean_weather_text(country)
+    condition = _clean_weather_text(condition)
+    advice = _clean_weather_text(advice)
+    if not all((city, country, condition, advice)):
+        return None
+
+    temperature_c = _weather_number(data, "temperature_c")
+    temperature_f = _weather_number(data, "temperature_f")
+    humidity = _weather_number(data, "humidity_pct")
+    wind_kph = _weather_number(data, "wind_kph")
+    uv_index = _weather_number(data, "uv_index")
+    if (
+        temperature_c is None
+        or temperature_f is None
+        or humidity is None
+        or wind_kph is None
+        or uv_index is None
+    ):
+        return None
+
+    use_fahrenheit = unit.upper() == "F"
+    temperature, other_temperature = (
+        (temperature_f, temperature_c) if use_fahrenheit else (temperature_c, temperature_f)
+    )
+    temperature_unit = "°F" if use_fahrenheit else "°C"
+    other_temperature_unit = "°C" if use_fahrenheit else "°F"
+    feels_like = _weather_number(data, "feels_like_f" if use_fahrenheit else "feels_like_c")
+    wind_direction = _wind_direction_name(data.get("wind_direction"))
+    cloud_cover = _weather_number(data, "cloud_cover_pct")
+
+    lines = [
+        f"**Current weather in {city}, {country}**",
+        "",
+        f"- **Temperature:** **{temperature:.1f} {temperature_unit}** "
+        f"({other_temperature:.1f} {other_temperature_unit})"
+        + (f" – feels **{feels_like:.1f} {temperature_unit}**" if feels_like is not None else ""),
+        f"- **Condition:** **{condition}**"
+        + (f", {cloud_cover:.0f} % cloud cover" if cloud_cover is not None else ""),
+        f"- **Humidity:** {humidity:.0f} %",
+        f"- **Wind:** {wind_kph:.1f} kph"
+        + (f" from the {wind_direction}" if wind_direction else ""),
+        f"- **UV index:** {uv_index:.1f} ({_uv_level(uv_index)})",
+        "",
+        f"**Advice:** {advice.strip()}",
+    ]
+    return "\n".join(lines)
+
+
+def _weather_number(data: dict[str, Any], key: str) -> float | None:
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _clean_weather_text(value: str) -> str:
+    value = re.sub(r"[\u200B-\u200F\u2060\uFEFF]", "", value)
+    value = value.replace("\uFFFD", " ")
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _wind_direction_name(direction: Any) -> str:
+    if not isinstance(direction, str):
+        return ""
+    names = {
+        "N": "north",
+        "NNE": "north-northeast",
+        "NE": "northeast",
+        "ENE": "east-northeast",
+        "E": "east",
+        "ESE": "east-southeast",
+        "SE": "southeast",
+        "SSE": "south-southeast",
+        "S": "south",
+        "SSW": "south-southwest",
+        "SW": "southwest",
+        "WSW": "west-southwest",
+        "W": "west",
+        "WNW": "west-northwest",
+        "NW": "northwest",
+        "NNW": "north-northwest",
+    }
+    return names.get(direction.strip().upper(), direction.strip().lower())
+
+
+def _uv_level(uv_index: float) -> str:
+    if uv_index < 3:
+        return "very low"
+    if uv_index < 6:
+        return "moderate"
+    if uv_index < 8:
+        return "high"
+    if uv_index < 11:
+        return "very high"
+    return "extreme"
 
 
 def _enrich_message(

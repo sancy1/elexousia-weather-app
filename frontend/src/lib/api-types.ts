@@ -236,7 +236,7 @@ export interface ChatRequest {
 }
 
 export interface ChatEvent {
-  type: "content" | "error" | "done" | "tool_call" | "refusal";
+  type: "content" | "error" | "done" | "tool_call" | "refusal" | "start" | "token" | "resolved_city";
   content?: string;
   detail?: string;
   tool_name?: string;

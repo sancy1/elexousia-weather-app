@@ -92,14 +92,6 @@ export function ChatThread({
 }: Props) {
   return (
     <div className="space-y-4 animate-slide-up" style={{ animationDelay: "240ms" }}>
-      <div className="relative flex items-center gap-3 my-4">
-        <div className="flex-1 h-px bg-border" />
-        <span className="text-[10px] font-semibold tracking-[0.18em] uppercase text-muted-foreground px-2">
-          AI Assistant
-        </span>
-        <div className="flex-1 h-px bg-border" />
-      </div>
-
       {messages.map((m) =>
         m.role === "user" ? (
           <div key={m.id} className="flex justify-end animate-slide-up">

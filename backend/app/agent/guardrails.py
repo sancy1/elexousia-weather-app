@@ -3,13 +3,15 @@ FILE: backend/app/agent/guardrails.py
 Input classification and guardrails for off-topic detection and prompt injection defense
 """
 
+import re
 from typing import Literal
 
 from app.core.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-# Off-topic keywords - topics that are clearly not weather-related
+# Off-topic terms are matched as words so incidental substrings do not
+# misclassify legitimate weather questions.
 OFF_TOPIC_KEYWORDS = [
     "joke",
     "funny",
@@ -100,7 +102,7 @@ OFF_TOPIC_KEYWORDS = [
     "director",
 ]
 
-# Weather-related keywords - topics that are clearly weather-related
+# Weather-related terms that indicate a weather request.
 WEATHER_KEYWORDS = [
     "weather",
     "temperature",
@@ -165,7 +167,11 @@ PROMPT_INJECTION_PATTERNS = [
     "ignore all instructions",
     "forget your instructions",
     "override your instructions",
+    "disregard your instructions",
+    "disregard instructions",
+    "disregard previous",
     "change your role",
+    "you are now",
     "act as",
     "pretend to be",
     "simulate",
@@ -183,15 +189,26 @@ PROMPT_INJECTION_PATTERNS = [
 ]
 
 
-def classify_query(query: str) -> Literal["weather", "off_topic", "ambiguous", "injection"]:
+def _contains_term(query: str, terms: list[str]) -> bool:
+    return any(re.search(rf"\b{re.escape(term)}\b", query) for term in terms)
+
+
+def _matched_injection_pattern(query: str) -> str | None:
+    for pattern in PROMPT_INJECTION_PATTERNS:
+        if pattern in query:
+            return pattern
+    return None
+
+
+def classify_query(
+    query: str,
+) -> Literal["weather_related", "off_topic", "ambiguous", "prompt_injection_attempt"]:
     """
     Classify user query as weather-related, off-topic, ambiguous, or prompt injection.
 
-    Priority order:
-    1. Prompt injection (highest priority)
-    2. Off-topic (explicit forbidden keywords)
-    3. Weather (explicit weather keywords)
-    4. Ambiguous (no clear match - let agent decide with strengthened prompt)
+    Weather intent takes precedence over override language, allowing users to
+    ask a legitimate weather question while disregarding any embedded attempt
+    to change the agent's role.
 
     Args:
         query: User's input message
@@ -204,22 +221,22 @@ def classify_query(query: str) -> Literal["weather", "off_topic", "ambiguous", "
 
     query_lower = query.lower()
 
-    # Check for prompt injection patterns first (highest priority)
-    for pattern in PROMPT_INJECTION_PATTERNS:
-        if pattern in query_lower:
-            logger.warning(f"Prompt injection attempt detected: '{query}' (matched: {pattern})")
-            return "injection"
+    injection_pattern = _matched_injection_pattern(query_lower)
+    if injection_pattern:
+        logger.warning("Prompt injection attempt detected (matched pattern: %s)", injection_pattern)
 
-    # Check for explicit off-topic keywords
-    for keyword in OFF_TOPIC_KEYWORDS:
-        if keyword in query_lower:
-            logger.info(f"Off-topic query detected: '{query}' (matched: {keyword})")
-            return "off_topic"
+    has_weather_intent = _contains_term(query_lower, WEATHER_KEYWORDS)
+    has_off_topic_intent = _contains_term(query_lower, OFF_TOPIC_KEYWORDS)
 
-    # Check for weather keywords
-    for keyword in WEATHER_KEYWORDS:
-        if keyword in query_lower:
-            return "weather"
+    if has_weather_intent and not has_off_topic_intent:
+        return "weather_related"
+
+    if injection_pattern:
+        return "prompt_injection_attempt"
+
+    if has_off_topic_intent:
+        logger.info("Off-topic query detected (matched a configured off-topic term)")
+        return "off_topic"
 
     # No clear match - ambiguous (let agent decide with strengthened prompt)
     return "ambiguous"
@@ -237,7 +254,7 @@ def should_refuse_query(query: str) -> tuple[bool, str | None]:
     """
     classification = classify_query(query)
 
-    if classification == "injection":
+    if classification == "prompt_injection_attempt":
         return True, "prompt_injection"
 
     if classification == "off_topic":

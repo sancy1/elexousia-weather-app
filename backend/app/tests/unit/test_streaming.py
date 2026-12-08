@@ -4,9 +4,11 @@ Unit tests for WeatherAgent.run_query SSE streaming.
 Fully mocked — no live LLM, Groq, or DB calls.
 """
 
-import pytest
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
-from langchain_core.messages import AIMessage, HumanMessage
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.agent.weather_agent import WeatherAgent
 
@@ -26,9 +28,9 @@ def make_agent(result_messages=None, ainvoke_side_effect=None):
 RETRIEVED = MagicMock(source="none", records=[])
 
 
-async def collect(agent, **kwargs):
+async def collect(agent, message="hi", **kwargs):
     events = []
-    async for event in agent.run_query(message="hi", **kwargs):
+    async for event in agent.run_query(message=message, **kwargs):
         events.append(event)
     return events
 
@@ -206,3 +208,87 @@ class TestStreaming:
 
         mock_conv.assert_not_awaited()
         mock_save.assert_not_awaited()
+
+
+async def get_mocked_direct_weather_response() -> str:
+    message = "What is the weather in New York?"
+    weather_data = {
+        "status": "success",
+        "data": {
+            "city": "New York",
+            "country": "United States",
+            "temperature_c": 3.9,
+            "temperature_f": 38.9,
+            "feels_like_c": 1.4,
+            "feels_like_f": 34.5,
+            "condition": "Sunny",
+            "humidity_pct": 65,
+            "wind_kph": 9.4,
+            "wind_direction": "W",
+            "uv_index": 0.1,
+            "cloud_cover_pct": 0,
+            "advice": "Very cold — heavy coat\u200b\uFFFD essential.",
+        },
+    }
+    messages = [
+        HumanMessage(content=message),
+        AIMessage(
+            content="**Advice:** Wear \u200b ... (garbled model output)",
+            tool_calls=[
+                {
+                    "name": "get_current_weather",
+                    "args": {"city": "New York"},
+                    "id": "call-weather",
+                    "type": "tool_call",
+                }
+            ],
+        ),
+        ToolMessage(
+            content=json.dumps(weather_data),
+            tool_call_id="call-weather",
+            name="get_current_weather",
+        ),
+        AIMessage(content="**Advice:** ob\u2011ob\u200b ?? ?? ..."),
+    ]
+    agent = make_agent(result_messages=messages)
+
+    with (
+        patch(
+            "app.agent.weather_agent.retrieve_city_context",
+            new=AsyncMock(return_value=RETRIEVED),
+        ),
+        patch("app.agent.weather_agent.format_retrieved_context", return_value=""),
+        patch("app.agent.weather_agent.load_history", new=AsyncMock(return_value=[])),
+    ):
+        events = await collect(agent, message=message)
+
+    return "".join(event["content"] for event in events if event["type"] == "token")
+
+
+@pytest.mark.asyncio
+async def test_direct_weather_prompt_returns_valid_markdown() -> None:
+    response = await get_mocked_direct_weather_response()
+
+    assert response.startswith("**Current weather in New York, United States**")
+    assert "- **Temperature:** **3.9 °C** (38.9 °F) – feels **1.4 °C**" in response
+    assert "- **Condition:** **Sunny**, 0 % cloud cover" in response
+    assert response.count("**") % 2 == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_weather_prompt_contains_readable_complete_advice() -> None:
+    response = await get_mocked_direct_weather_response()
+
+    assert "**Advice:** Very cold — heavy coat essential." in response
+    assert "heavy coat" in response.lower()
+
+
+@pytest.mark.asyncio
+async def test_direct_weather_prompt_excludes_malformed_model_text() -> None:
+    response = await get_mocked_direct_weather_response()
+
+    assert "\u200b" not in response
+    assert "\ufffd" not in response
+    assert "..." not in response
+    assert "??" not in response
+    assert "ob\u2011ob" not in response

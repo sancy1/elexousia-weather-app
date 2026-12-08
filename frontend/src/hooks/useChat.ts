@@ -7,11 +7,13 @@ import { useState, useCallback, useRef } from "react";
 import { weatherApi } from "@/lib/weather";
 
 export interface ChatEvent {
-  type: "start" | "token" | "done" | "error" | "resolved_city";
+  type: "start" | "token" | "done" | "error" | "resolved_city" | "refusal";
   content?: string;
   detail?: string;
   session_id?: string | null;
   city?: string;
+  message?: string;
+  reason?: "off_topic" | "prompt_injection";
 }
 
 // Convert backend errors into friendly user-facing messages
@@ -52,6 +54,8 @@ function sanitizeText(s: string): string {
   out = out.replace(/```[a-zA-Z0-9_-]*\n?/g, "");
   // Remove any remaining triple backticks
   out = out.replace(/```/g, "");
+  out = out.replace(/[\u200B-\u200F\u2060\uFEFF]/g, "");
+  out = out.replace(/\uFFFD/g, " ");
   // Normalize unicode spaces (narrow no-break U+202F, no-break U+00A0) to regular spaces
   out = out.replace(/[  ]/g, " ");
   // Do NOT trim — streamed tokens rely on their own whitespace
@@ -105,6 +109,9 @@ export function useChat() {
               const sanitized = sanitizeText(event.content || "");
               responseRef.current += sanitized;
               setCurrentResponse(responseRef.current);
+            } else if (event.type === "refusal" && event.message) {
+              responseRef.current = sanitizeText(event.message);
+              setCurrentResponse(responseRef.current);
             } else if (event.type === "done") {
               setIsStreaming(false);
             } else if (event.type === "error") {
@@ -132,6 +139,8 @@ export function useChat() {
             handleEvent(raw);
           }
         }
+
+        buffer += decoder.decode();
 
         // Flush any trailing event that arrived without a final blank line
         if (buffer.trim()) {
